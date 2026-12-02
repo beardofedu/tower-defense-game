@@ -10,4 +10,5 @@
 .tower-icon{object-fit:contain;filter:drop-shadow(0 3px 3px #0005)}
 .selection-current{display:grid;grid-template-columns:48px minmax(0,1fr);gap:10px;align-items:center;margin-bottom:10px}.selection-portrait{width:48px;height:60px;object-fit:contain;filter:drop-shadow(0 3px 3px #0005)}.selection-current .selection-stats{margin-bottom:0;gap:8px;flex-wrap:wrap}
 .toast{left:16px;transform:none;white-space:normal;max-width:43%;text-align:left}
+@media(max-width:760px){.tower-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}

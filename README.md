@@ -21,13 +21,13 @@ Deploy `dist/` to any static host, including GitHub Pages. All paths are relativ
 
 ## Play
 
-- Choose **Needle** (70 salvage), **Cinder** (115), or **Wisp** (90), then click a numbered build site.
+- Choose **Needle** (70 salvage), **Cinder** (115), **Wisp** (90), **Lichen** (105), **Stormglass** (120), or **Beacon** (125), then click a numbered build site.
 - Send each wave when ready. Build and upgrade during combat, too.
 - Click an installed tower for two upgrade tiers or a 70% reclaim refund. Each level has its own visual design.
-- Towers stay stationary and fire automatically. Needle delivers fast single-target fire; Cinder deals splash damage; Wisp slows groups by 52%. Mix roles and cover multiple bends.
+- Towers stay stationary. Needle delivers fast single-target fire; Cinder deals splash damage; Wisp slows groups by 52%; Lichen steadily damages enemies in a small zone; Stormglass chains strikes between enemies; Beacon boosts nearby attack towers' fire rate. Mix roles and cover multiple bends.
 - Defeated creatures yield salvage. Cleared waves grant `45 + 10 × wave` extra salvage. Every escaped creature costs one of your 20 integrity.
 - Survive all six waves to win. Zero integrity loses. **Defend again** resets the entire game; **Restart** asks for confirmation during an active campaign.
-- Keys **1 / 2 / 3** select towers, **Escape** clears selection, **Space** pauses. The field manual provides keyboard-accessible site buttons. Touch controls and narrow screens are supported.
+- Keys **1–6** select towers, **Escape** clears selection, **Space** pauses. The field manual provides keyboard-accessible site buttons. Touch controls and narrow screens are supported.
 - Use **1× / 2×** to change speed. Switching tabs automatically pauses an active wave.
 
 ## Implementation
@@ -36,7 +36,7 @@ Vanilla JavaScript modules, HTML, and CSS; no runtime dependencies. The determin
 
 ### Artwork
 
-The original forest background, three defense towers and their upgrade tiers, fortified hearth, and four creature sprites in `assets/` were created with Copilot image generation for this game. Sprite sheets were separated, trimmed, and exported as transparent PNGs; the background is a compressed WebP. No existing game/franchise or third-party game assets are used. The runtime needs no image-generation service or API key.
+The original forest background, three illustrated defense towers and their upgrade tiers, fortified hearth, and four creature sprites in `assets/` were created with Copilot image generation for this game. The Lichen, Stormglass, and Beacon towers use original self-contained SVG artwork with three visual levels each. Sprite sheets were separated, trimmed, and exported as transparent PNGs; the background is a compressed WebP. No existing game/franchise or third-party game assets are used. The runtime needs no image-generation service or API key.
 
 The pale road follows the simulation's exact curve and is composited over the generated terrain. Build-site markers, range rings, health bars, projectiles, and hit feedback stay vector-sharp. Assets are decoded before play begins; a visible error and reload action appear if artwork cannot load. Tower selection cards show the base design, while the battlefield and selected-tower details display the current upgrade level.
 

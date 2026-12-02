@@ -132,7 +132,8 @@ export class Renderer {
     const selectedTower = game.towers.find(t => t.siteId === selectedSite);
     const rangeSite = selectedTower || (selectedType && SITES.find(s => s.id === (hoverSite ?? selectedSite)));
     if (rangeSite) {
-      const range = selectedTower ? towerStats(selectedTower).range : TOWERS[selectedType].range;
+      const stats = selectedTower ? towerStats(selectedTower) : TOWERS[selectedType];
+      const range = stats.zoneRadius || stats.supportRadius || stats.range;
       ctx.beginPath();
       ctx.arc(rangeSite.x, rangeSite.y, range, 0, Math.PI * 2);
       ctx.fillStyle = '#a8e3cc10';
@@ -142,6 +143,23 @@ export class Renderer {
       ctx.setLineDash([5, 6]);
       ctx.stroke();
       ctx.setLineDash([]);
+    }
+    for (const tower of game.towers) {
+      if (!['lichen', 'beacon'].includes(tower.type)) continue;
+      const stats = towerStats(tower);
+      const radius = tower.type === 'lichen' ? stats.zoneRadius : stats.supportRadius;
+      ctx.beginPath();
+      ctx.arc(tower.x, tower.y, radius, 0, Math.PI * 2);
+      ctx.globalAlpha = tower.type === 'lichen' ? 0.12 : 0.045;
+      ctx.fillStyle = TOWERS[tower.type].color;
+      ctx.fill();
+      ctx.globalAlpha = tower.type === 'lichen' ? 0.55 : 0.35;
+      ctx.strokeStyle = TOWERS[tower.type].color;
+      ctx.lineWidth = tower.type === 'lichen' ? 1.5 : 1;
+      if (tower.type === 'beacon') ctx.setLineDash([4, 7]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
     }
     for (const site of SITES) {
       if (game.towers.some(t => t.siteId === site.id)) continue;
@@ -219,6 +237,25 @@ export class Renderer {
     for (const effect of game.effects) {
       const progress = 1 - effect.life / effect.maxLife;
       ctx.globalAlpha = 1 - progress;
+      if (effect.kind === 'chain') {
+        const dx = effect.targetX - effect.x, dy = effect.targetY - effect.y;
+        const length = Math.hypot(dx, dy) || 1, nx = -dy / length, ny = dx / length;
+        ctx.strokeStyle = effect.color;
+        ctx.lineWidth = 2.5;
+        ctx.shadowColor = effect.color;
+        ctx.shadowBlur = 9;
+        ctx.beginPath();
+        ctx.moveTo(effect.x, effect.y);
+        for (let i = 1; i < 5; i++) {
+          const offset = (i % 2 ? 1 : -1) * 5 * (1 - progress);
+          ctx.lineTo(effect.x + dx * i / 5 + nx * offset, effect.y + dy * i / 5 + ny * offset);
+        }
+        ctx.lineTo(effect.targetX, effect.targetY);
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+        ctx.globalAlpha = 1;
+        continue;
+      }
       ctx.strokeStyle = effect.color;
       ctx.lineWidth = effect.kind === 'burst' ? 2 : 3;
       ctx.beginPath();

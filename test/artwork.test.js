@@ -20,6 +20,9 @@ test('artwork is not available until every image has decoded', async () => {
     assert.ok(Object.values(artwork).every(image => image.ready));
     assert.ok(artwork.terrain.src.endsWith('/assets/briar-hollow.webp'));
     assert.ok(artwork.needle.src.endsWith('/assets/needle.png'));
+    assert.ok(artwork.lichen.src.startsWith('data:image/svg+xml'));
+    assert.ok(artwork.stormglass3.src.startsWith('data:image/svg+xml'));
+    assert.ok(artwork.beacon2.src.startsWith('data:image/svg+xml'));
   } finally {
     if (original === undefined) delete globalThis.Image;
     else globalThis.Image = original;

@@ -105,7 +105,14 @@ function updateUI() {
   const tower = game.towers.find(t => t.siteId === selectedSite), config = tower ? TOWERS[tower.type] : TOWERS[selectedType];
   if (tower) {
     const stats = towerStats(tower);
-    $('selection').innerHTML = `<div class="selection-current"><img class="selection-portrait" src="${towerArtwork(artwork, tower).src}" alt=""><div><p class="selection-heading">${config.name.toUpperCase()} · SITE ${String(tower.siteId + 1).padStart(2, '0')} · LV ${tower.level}</p><div class="selection-stats"><span>DMG ${Math.round(stats.damage)}</span><span>RANGE ${stats.range}</span><span>RATE ${(1 / stats.interval).toFixed(1)}/s</span></div></div></div><div class="selection-actions"><button class="small-button" id="upgrade" ${ended || tower.level === 3 || game.gold < upgradeCost(tower) ? 'disabled' : ''}>${tower.level === 3 ? 'Fully upgraded' : `Upgrade · ◆ ${upgradeCost(tower)}`}</button><button class="small-button sell-button" id="sell" ${ended ? 'disabled' : ''}>Reclaim · ◆ ${Math.floor(tower.spent * .7)}</button></div>`;
+    const statsMarkup = tower.type === 'lichen'
+      ? `<span>${stats.damage.toFixed(1)} DPS</span><span>ZONE ${stats.zoneRadius}</span>`
+      : tower.type === 'beacon'
+        ? `<span>+${Math.round(stats.rateBoost * 100)}% RATE</span><span>REACH ${stats.supportRadius}</span>`
+        : tower.type === 'stormglass'
+          ? `<span>DMG ${Math.round(stats.damage)}</span><span>CHAIN ${stats.chain}</span><span>RATE ${(1 / stats.interval).toFixed(1)}/s</span>`
+          : `<span>DMG ${Math.round(stats.damage)}</span><span>RANGE ${stats.range}</span><span>RATE ${(1 / stats.interval).toFixed(1)}/s</span>`;
+    $('selection').innerHTML = `<div class="selection-current"><img class="selection-portrait" src="${towerArtwork(artwork, tower).src}" alt=""><div><p class="selection-heading">${config.name.toUpperCase()} · SITE ${String(tower.siteId + 1).padStart(2, '0')} · LV ${tower.level}</p><div class="selection-stats">${statsMarkup}</div></div></div><div class="selection-actions"><button class="small-button" id="upgrade" ${ended || tower.level === 3 || game.gold < upgradeCost(tower) ? 'disabled' : ''}>${tower.level === 3 ? 'Fully upgraded' : `Upgrade · ◆ ${upgradeCost(tower)}`}</button><button class="small-button sell-button" id="sell" ${ended ? 'disabled' : ''}>Reclaim · ◆ ${Math.floor(tower.spent * .7)}</button></div>`;
     $('upgrade').addEventListener('click', () => { if (game.upgrade(tower.siteId)) toast(`${config.name} upgraded to level ${tower.level}.`); updateUI(); });
     $('sell').addEventListener('click', () => { game.sell(tower.siteId); selectedSite = null; toast('Tower reclaimed. Site available.'); updateUI(); });
   } else {

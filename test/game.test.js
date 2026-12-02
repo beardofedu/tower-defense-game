@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Game, SITES, PATH, ROUTE, PATH_LENGTH, pointOnPath, upgradeCost, WAVES } from '../src/game.js';
+import { Game, SITES, PATH, ROUTE, PATH_LENGTH, pointOnPath, upgradeCost, towerStats, TOWERS, WAVES } from '../src/game.js';
 
 function finishWave(game) {
   for (let i = 0; i < 30000 && game.phase === 'wave'; i++) game.update(1 / 30);
@@ -68,6 +68,52 @@ test('cinder splashes and wisp applies a temporary slow to nearby targets', () =
     assert.ok(game.enemies.every(e => e.hp === 90));
     if (type === 'wisp') assert.ok(game.enemies.every(e => e.slowTimer === 1.8));
   }
+});
+test('lichen steadily damages enemies only inside its zone without projectiles', () => {
+  const game = new Game();
+  assert.equal(game.build('lichen', 1), true);
+  const tower = game.towers[0], nearDistance = 220;
+  const near = { id: 1, type: 'bramble', hp: 100, maxHp: 100, distance: nearDistance, ...pointOnPath(nearDistance), slowTimer: 0, flash: 0 };
+  const farDistance = 500;
+  const far = { id: 2, type: 'bramble', hp: 100, maxHp: 100, distance: farDistance, ...pointOnPath(farDistance), slowTimer: 0, flash: 0 };
+  tower.x = near.x; tower.y = near.y;
+  game.phase = 'wave'; game.wave = 1; game.enemies = [near, far];
+  game.update(0.05);
+  assert.ok(near.hp < 100 && near.hp > 99, 'zone damage is continuous and low');
+  assert.equal(far.hp, 100, 'enemies outside the zone are unaffected');
+  assert.equal(game.projectiles.length, 0, 'zone damage does not create projectiles');
+});
+test('stormglass chains damage to nearby enemies but stops at its jump limit', () => {
+  const game = new Game();
+  assert.equal(game.build('stormglass', 1), true);
+  const distances = [220, 230, 240, 450];
+  game.enemies = distances.map((distance, id) => ({ id, type: 'bramble', hp: 100, maxHp: 100, distance, ...pointOnPath(distance), slowTimer: 0, flash: 0 }));
+  const [target] = game.enemies, tower = game.towers[0];
+  tower.x = target.x; tower.y = target.y; tower.cooldown = 100;
+  game.phase = 'wave'; game.wave = 1;
+  game.projectiles.push({ x: target.x, y: target.y, target, type: 'stormglass', damage: 19, speed: 620, color: TOWERS.stormglass.color });
+  game.update(0.01);
+  assert.ok(game.enemies[0].hp < 100, 'primary target takes full damage');
+  assert.ok(game.enemies[1].hp < 100 && game.enemies[2].hp < 100, 'two nearby enemies take chain damage');
+  assert.equal(game.enemies[3].hp, 100, 'enemies beyond the chain remain unharmed');
+  assert.equal(game.effects.filter(effect => effect.kind === 'chain').length, 2);
+});
+test('beacon boosts nearby attack towers and improves with upgrades', () => {
+  const game = new Game();
+  game.gold = 1000;
+  assert.equal(game.build('beacon', 1), true);
+  assert.equal(game.build('needle', 2), true);
+  assert.equal(game.build('needle', 11), true);
+  const beacon = game.towers.find(tower => tower.type === 'beacon');
+  const [near, far] = game.towers.filter(tower => tower.type === 'needle');
+  game.update(0);
+  assert.equal(near.supportBoost, 0.2);
+  assert.equal(far.supportBoost, 0);
+  assert.ok(towerStats(near).interval < TOWERS.needle.interval);
+  assert.equal(game.upgrade(beacon.siteId), true);
+  assert.equal(game.upgrade(beacon.siteId), true);
+  game.update(0);
+  assert.ok(near.supportBoost > 0.2);
 });
 test('a diversified affordable defense can complete all six waves', () => {
   const game = new Game();

@@ -26,6 +26,9 @@ export const TOWERS = {
   needle: { name: 'Needle', role: 'PRECISION · SINGLE TARGET', cost: 70, range: 160, damage: 19, interval: 0.65, color: '#91d6d1', description: 'A quick-firing rail sentry. Reliable damage with generous reach.' },
   cinder: { name: 'Cinder', role: 'ARTILLERY · AREA DAMAGE', cost: 115, range: 180, damage: 36, interval: 1.8, splash: 65, color: '#f0b76b', description: 'Lobs ember shells. Blasts clustered creatures in a wide radius.' },
   wisp: { name: 'Wisp', role: 'CONTROL · SLOW FIELD', cost: 90, range: 145, damage: 8, interval: 0.85, slow: 0.48, color: '#bdc9ed', description: 'Chills a small area, slowing creatures by 52% for 1.8 seconds.' },
+  lichen: { name: 'Lichen', role: 'ZONE · STEADY DAMAGE', cost: 105, range: 145, zoneRadius: 70, damage: 5.5, interval: 0, color: '#a8d27d', description: 'Saturates a small area with a living spore field that steadily wears down anything inside.' },
+  stormglass: { name: 'Stormglass', role: 'CHAIN · ARC STRIKE', cost: 120, range: 155, damage: 19, interval: 1.05, chain: 2, chainRange: 82, color: '#83d8e6', description: 'Fires a bright arc that jumps from its target to two nearby creatures.' },
+  beacon: { name: 'Beacon', role: 'SUPPORT · FIRE RATE', cost: 125, range: 190, supportRadius: 190, rateBoost: 0.2, damage: 0, interval: 0, color: '#e6d39a', description: 'Resonates with nearby attack towers, boosting their fire rate by 20%.' },
 };
 export const ENEMIES = {
   bramble: { name: 'Brambling', hp: 58, speed: 59, reward: 11, radius: 11, color: '#c88c58' },
@@ -58,7 +61,17 @@ export function pointOnPath(distance) {
 export const upgradeCost = tower => Math.round(TOWERS[tower.type].cost * (0.7 + tower.level * 0.35));
 export const towerStats = tower => {
   const base = TOWERS[tower.type];
-  return { ...base, damage: base.damage * (1 + (tower.level - 1) * 0.65), range: base.range + (tower.level - 1) * 15, interval: base.interval / (1 + (tower.level - 1) * 0.12) };
+  const tier = tower.level - 1;
+  return {
+    ...base,
+    damage: base.damage * (1 + tier * 0.65),
+    range: base.range + tier * 15,
+    interval: base.interval ? base.interval / (1 + tier * 0.12) / (1 + (tower.supportBoost || 0)) : 0,
+    zoneRadius: base.zoneRadius ? base.zoneRadius + tier * 8 : 0,
+    supportRadius: base.supportRadius ? base.supportRadius + tier * 12 : 0,
+    rateBoost: base.rateBoost ? base.rateBoost + tier * 0.08 : 0,
+    chainRange: base.chainRange ? base.chainRange + tier * 8 : 0,
+  };
 };
 export class Game {
   constructor() { this.reset(); }
@@ -72,7 +85,7 @@ export class Game {
     if (!config || !site || this.towers.some(t => t.siteId === siteId) || this.phase === 'won' || this.phase === 'lost') return false;
     if (this.gold < config.cost) return false;
     this.gold -= config.cost;
-    this.towers.push({ type, siteId, x: site.x, y: site.y, level: 1, cooldown: 0, spent: config.cost, flash: 0 });
+    this.towers.push({ type, siteId, x: site.x, y: site.y, level: 1, cooldown: 0, spent: config.cost, flash: 0, supportBoost: 0 });
     return true;
   }
   upgrade(siteId) {
@@ -95,16 +108,27 @@ export class Game {
     this.queue = [...WAVES[this.wave].enemies]; this.wave++; this.spawnTimer = 0; this.phase = 'wave';
     return true;
   }
-  hit(enemy, damage, color) {
+  hit(enemy, damage, color, showFlash = true) {
     if (enemy.hp <= 0) return;
     enemy.hp -= damage * (1 - (ENEMIES[enemy.type].armor || 0));
-    enemy.flash = 0.1;
+    if (showFlash) enemy.flash = 0.1;
     if (enemy.hp <= 0) {
       this.gold += ENEMIES[enemy.type].reward; this.kills++;
       this.effects.push({ x: enemy.x, y: enemy.y, life: 0.5, maxLife: 0.5, radius: 23, color, kind: 'burst' });
     }
   }
   update(dt) {
+    for (const tower of this.towers) tower.supportBoost = 0;
+    for (const beacon of this.towers) {
+      if (beacon.type !== 'beacon') continue;
+      const stats = towerStats(beacon);
+      for (const tower of this.towers) {
+        if (tower === beacon || ['beacon', 'lichen'].includes(tower.type)) continue;
+        if (Math.hypot(tower.x - beacon.x, tower.y - beacon.y) <= stats.supportRadius) {
+          tower.supportBoost = Math.max(tower.supportBoost, stats.rateBoost);
+        }
+      }
+    }
     if (this.phase !== 'wave') return;
     dt = Math.min(Math.max(dt, 0), 0.05);
     this.time += dt;
@@ -130,6 +154,15 @@ export class Game {
     for (const tower of this.towers) {
       tower.cooldown -= dt; tower.flash = Math.max(0, tower.flash - dt * 5);
       const stats = towerStats(tower);
+      if (tower.type === 'beacon') continue;
+      if (tower.type === 'lichen') {
+        for (const enemy of this.enemies) {
+          if (enemy.hp > 0 && Math.hypot(enemy.x - tower.x, enemy.y - tower.y) <= stats.zoneRadius) {
+            this.hit(enemy, stats.damage * dt, stats.color, false);
+          }
+        }
+        continue;
+      }
       const target = this.enemies.filter(e => e.hp > 0 && Math.hypot(e.x - tower.x, e.y - tower.y) <= stats.range).sort((a, b) => b.distance - a.distance)[0];
       if (!target) continue;
       if (tower.cooldown > 0) continue;
@@ -141,7 +174,21 @@ export class Game {
       if (distance <= p.speed * dt) {
         p.done = true;
         const radius = p.type === 'cinder' ? TOWERS.cinder.splash : p.type === 'wisp' ? 32 : 0;
-        if (radius) {
+        if (p.type === 'stormglass') {
+          let previous = p.target;
+          const chained = new Set([previous]);
+          if (!previous.escaped) this.hit(previous, p.damage, p.color);
+          for (let jump = 0; jump < TOWERS.stormglass.chain; jump++) {
+            const next = this.enemies
+              .filter(enemy => enemy.hp > 0 && !enemy.escaped && !chained.has(enemy) && Math.hypot(enemy.x - previous.x, enemy.y - previous.y) <= TOWERS.stormglass.chainRange)
+              .sort((a, b) => Math.hypot(a.x - previous.x, a.y - previous.y) - Math.hypot(b.x - previous.x, b.y - previous.y))[0];
+            if (!next) break;
+            this.hit(next, p.damage * 0.62, p.color);
+            this.effects.push({ x: previous.x, y: previous.y, targetX: next.x, targetY: next.y, life: 0.18, maxLife: 0.18, radius: 0, color: p.color, kind: 'chain' });
+            chained.add(next);
+            previous = next;
+          }
+        } else if (radius) {
           for (const enemy of this.enemies) {
             if (enemy.hp > 0 && Math.hypot(enemy.x - p.target.x, enemy.y - p.target.y) <= radius) {
               this.hit(enemy, p.damage, p.color);

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ART_FILES } from '../src/artwork.js';
-import { Game, pointOnPath } from '../src/game.js';
+import { Game, pointOnPath, TOWERS } from '../src/game.js';
 import { Renderer } from '../src/render.js';
 
 test('upgrading each tower draws its matching level sprite', () => {
@@ -19,7 +19,7 @@ test('upgrading each tower draws its matching level sprite', () => {
     ctx: context, background: {}, artwork,
   });
 
-  for (const type of ['needle', 'cinder', 'wisp']) {
+  for (const type of Object.keys(TOWERS)) {
     assert.equal(new Set([ART_FILES[type], ART_FILES[`${type}2`], ART_FILES[`${type}3`]]).size, 3);
     const game = new Game();
     game.gold = 10000;
@@ -65,7 +65,7 @@ test('tower sprites stay fixed while automatically targeting moving enemies', ()
     ctx: context, background: {}, artwork,
   });
 
-  for (const type of ['needle', 'cinder', 'wisp']) {
+  for (const type of ['needle', 'cinder', 'wisp', 'stormglass']) {
     const game = new Game();
     assert.equal(game.build(type, 1), true);
     game.startWave();
