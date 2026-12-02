@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#141e1c">
+  <title>Emberwatch | The last light of the frontier</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header class="masthead">
+    <a class="brand" href="./" aria-label="Emberwatch home"><span class="brand-mark">E<span>✦</span></span><span>EMBERWATCH<small>FRONTIER DEFENSE</small></span></a>
+    <div class="chapter"><span class="status-dot"></span> THE ASHEN APPROACH <span class="chapter-divider">/</span> SECTOR 01</div>
+    <button id="restart" class="icon-button" title="Start a fresh defense">↻ <span>Restart</span></button>
+  </header>
+  <main>
+    <section class="mission-heading">
+      <div><p class="eyebrow">THE LAST LIGHT OF THE FRONTIER</p><h1>Hold the hollow.</h1><p class="intro">The forest is stirring. Keep the hearth alight.</p></div>
+      <div class="mission-tag"><span>01</span><div>BRIAR HOLLOW<small>AUTUMN CAMPAIGN · SIX WAVES</small></div></div>
+    </section>
+    <div class="game-layout">
+      <section class="battlefield" aria-label="Battlefield">
+        <div class="field-toolbar">
+          <div class="stat"><span class="stat-icon amber">◆</span><div><small>SALVAGE</small><strong id="gold">240</strong></div></div>
+          <div class="stat"><span class="stat-icon cyan">◈</span><div><small>HEARTH INTEGRITY</small><strong><span id="lives">20</span><span class="stat-total"> / 20</span></strong></div></div>
+          <div class="stat wave-stat"><span class="stat-icon muted">⚑</span><div><small>WAVE</small><strong><span id="wave">0</span><span class="stat-total"> / 6</span></strong></div></div>
+          <button id="pause" class="square-button" title="Pause (Space)" aria-label="Pause game">Ⅱ</button>
+          <button id="speed" class="square-button speed" title="Change game speed">1×</button>
+        </div>
+        <div class="canvas-wrap">
+          <canvas id="battle" width="1000" height="680" tabindex="0" aria-label="Briar Hollow battlefield. Select a tower, then click a numbered build site. Use the build site buttons below as a keyboard alternative."></canvas>
+          <div class="map-label"><span class="status-dot"></span> BRIAR HOLLOW <small>LIVE DEFENSE GRID</small></div>
+          <div id="toast" class="toast" role="status">Choose a defense. Claim a build site.</div>
+          <div id="end-screen" class="end-screen" hidden>
+            <div class="end-card"><p class="eyebrow" id="end-kicker"></p><span class="end-symbol" id="end-symbol"></span><h2 id="end-title"></h2><p id="end-description"></p><button id="play-again" class="primary-button">Defend again <span>↻</span></button></div>
+          </div>
+        </div>
+        <div class="field-footer"><span><span class="legend-dot"></span> BUILD SITES <span class="path-key"></span> ENEMY ROUTE</span><span id="field-status">SCOUTING PHASE</span></div>
+      </section>
+      <aside class="command-panel">
+        <div class="panel-heading"><p class="eyebrow">OUTPOST COMMAND</p><span class="tiny-cross">+</span></div>
+        <h2>Build your defense<span>.</span></h2>
+        <p class="panel-intro">Select a tower, then a marked site.<br>Make every stretch of path count.</p>
+        <div id="tower-list" class="tower-list"></div>
+        <section id="selection" class="selection" aria-live="polite"></section>
+        <div class="wave-control">
+          <div class="wave-info"><span id="wave-label">FIRST CONTACT</span><span id="enemy-count">8 HOSTILES</span></div>
+          <button id="start-wave" class="primary-button">Send first wave <span>→</span></button>
+          <p id="wave-hint">Build first. They will wait for your signal.</p>
+        </div>
+      </aside>
+    </div>
+    <div class="below-field">
+      <p><span class="hint-key">1</span><span class="hint-key">2</span><span class="hint-key">3</span> Select tower <span class="hint-divider">/</span> <span class="hint-key">ESC</span> Clear <span class="hint-divider">/</span> <span class="hint-key">SPACE</span> Pause</p>
+      <p>ROOTED IN THE WILD. FORGED TO ENDURE.</p>
+    </div>
+    <details class="field-guide"><summary>Field manual & accessible build controls <span>+</span></summary><div class="guide-content"><p>Protect the outpost through six waves. Each creature that reaches the gate costs one integrity. Defeated creatures yield salvage; cleared waves grant a bonus. Build or upgrade at any time. Select an occupied site to upgrade or reclaim 70% of its investment.</p><p><b>Needle</b> reliably picks off single targets. <b>Cinder</b> blasts clustered enemies. <b>Wisp</b> slows enemies so other towers can finish them. Rustbacks resist damage; faster skitters need coverage along multiple bends.</p><div id="site-controls" class="site-controls" aria-label="Keyboard-accessible build sites"></div></div></details>
+  </main>
+  <footer class="page-footer"><span>EMBERWATCH <span class="footer-separator">/</span> A FRONTIER CHRONICLE</span><span>PROTOTYPE 0.1 <span class="status-dot"></span></span></footer>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
