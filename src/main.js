@@ -1,9 +1,32 @@
 import { Game, SITES, TOWERS, WAVES, upgradeCost, towerStats } from './game.js';
-import { Renderer, towerIcon } from './render.js';
+import { Renderer } from './render.js';
+import { loadArtwork } from './artwork.js';
 
 const $ = id => document.getElementById(id);
+$('battle').setAttribute('aria-busy', 'true');
+$('toast').textContent = 'Preparing the illustrated frontier…';
+$('start-wave').disabled = true;
+let artwork;
+try {
+  artwork = await loadArtwork();
+} catch (error) {
+  console.error(error);
+  $('end-screen').hidden = false;
+  $('end-kicker').textContent = 'SUPPLY DROP INTERRUPTED';
+  $('end-title').textContent = 'The artwork could not load.';
+  $('end-description').textContent = 'Check your connection and reload the battlefield to try again.';
+  $('play-again').textContent = 'Reload artwork';
+  $('play-again').addEventListener('click', () => location.reload());
+  $('field-status').textContent = 'ARTWORK LOAD FAILED';
+  $('toast').textContent = error.message;
+  $('toast').setAttribute('role', 'alert');
+  $('battle').setAttribute('aria-busy', 'false');
+  throw error;
+}
 const game = new Game();
-const renderer = new Renderer($('battle'));
+const renderer = new Renderer($('battle'), artwork);
+$('battle').setAttribute('aria-busy', 'false');
+$('toast').textContent = 'Choose a defense. Claim a build site.';
 let selectedType = 'needle', selectedSite = null, hoverSite = null, paused = false, speed = 1, elapsed = 0, lastTime = 0, toastUntil = 0, lastSignature = '';
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const types = Object.keys(TOWERS);
@@ -17,7 +40,7 @@ function choose(type) {
 for (const [index, [type, config]] of Object.entries(TOWERS).entries()) {
   const button = document.createElement('button');
   button.className = 'tower-card'; button.dataset.type = type;
-  button.innerHTML = `<img class="tower-icon" src="${towerIcon(type)}" alt=""><span><span class="tower-name">${config.name}</span><span class="tower-role">${config.role}</span></span><span class="tower-price">◆ ${config.cost}</span><span class="tower-shortcut">[ ${index + 1} ]</span>`;
+  button.innerHTML = `<img class="tower-icon" src="${artwork[type].src}" alt=""><span><span class="tower-name">${config.name}</span><span class="tower-role">${config.role}</span></span><span class="tower-price">◆ ${config.cost}</span><span class="tower-shortcut">[ ${index + 1} ]</span>`;
   button.addEventListener('click', () => choose(type));
   $('tower-list').append(button);
 }

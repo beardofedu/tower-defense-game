@@ -32,6 +32,12 @@ Deploy `dist/` to any static host, including GitHub Pages. All paths are relativ
 
 ## Implementation
 
-Vanilla JavaScript modules, HTML, and CSS; no runtime dependencies. The deterministic simulation lives in `src/game.js`, canvas artwork in `src/render.js`, and controls in `src/main.js`. Terrain is seeded and cached; the simulation uses bounded substeps. No generated or third-party game assets: all scenery, towers, and creatures are original self-contained canvas drawings.
+Vanilla JavaScript modules, HTML, and CSS; no runtime dependencies. The deterministic simulation lives in `src/game.js`, canvas composition in `src/render.js`, asset loading in `src/artwork.js`, and controls in `src/main.js`. Terrain is cached at device resolution; the simulation uses bounded substeps.
+
+### Artwork
+
+The original forest background, three defense towers, fortified hearth, and four creature sprites in `assets/` were created with Copilot image generation for this game. Sprite sheets were separated, trimmed, and exported as transparent PNGs; the background is a compressed WebP. No existing game/franchise or third-party game assets are used. The runtime needs no image-generation service or API key.
+
+The pale road follows the simulation's exact curve and is composited over the generated terrain. Build-site markers, range rings, health bars, projectiles, and hit feedback stay vector-sharp. Assets are decoded before play begins; a visible error and reload action appear if artwork cannot load. Tower selection cards use the same generated sprites as the battlefield.
 
 This is a focused vertical slice, not a persistent campaign. No saves, audio, multiplayer, or server-side game state.
