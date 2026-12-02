@@ -37,20 +37,14 @@ function drawTower(ctx, tower, artwork) {
   ctx.save();
   ctx.translate(tower.x, tower.y);
   ellipse(ctx, 3, 5, 28, 14, '#0b171b70');
-  ctx.save();
-  if (tower.type === 'needle') ctx.rotate(tower.angle + Math.PI / 2);
-  ctx.translate(0, (tower.recoil || 0) * 2);
   drawSprite(ctx, towerArtwork(artwork, tower), 0, 0, height, 0.76);
-  ctx.restore();
 
-  if (tower.recoil > 0) {
-    const distance = tower.type === 'needle' ? 51 : 20;
-    const x = Math.cos(tower.angle) * distance;
-    const y = Math.sin(tower.angle) * distance;
-    ctx.globalAlpha *= tower.recoil;
+  if (tower.flash > 0) {
+    const flashHeight = tower.type === 'needle' ? 0.72 : tower.type === 'cinder' ? 0.55 : 0.4;
+    ctx.globalAlpha *= tower.flash;
     ctx.shadowColor = color;
     ctx.shadowBlur = 12;
-    ellipse(ctx, x, y - 10, 4, 4, color);
+    ellipse(ctx, 0, -height * flashHeight, 4, 4, color);
     ctx.shadowBlur = 0;
   }
   ctx.restore();
@@ -170,7 +164,7 @@ export class Renderer {
       ctx.fillText(String(site.id + 1).padStart(2, '0'), site.x, site.y + 2);
       if (active) {
         ctx.globalAlpha = 0.65;
-        drawTower(ctx, { ...site, type: selectedType, angle: -Math.PI / 2, level: 1 }, this.artwork);
+        drawTower(ctx, { ...site, type: selectedType, level: 1 }, this.artwork);
         ctx.globalAlpha = 1;
       }
     }

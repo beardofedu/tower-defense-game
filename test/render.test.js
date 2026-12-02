@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ART_FILES } from '../src/artwork.js';
-import { Game } from '../src/game.js';
+import { Game, pointOnPath } from '../src/game.js';
 import { Renderer } from '../src/render.js';
 
 test('upgrading each tower draws its matching level sprite', () => {
@@ -11,6 +11,7 @@ test('upgrading each tower draws its matching level sprite', () => {
   }, {
     get(target, key) { return key in target ? target[key] : () => {}; },
   });
+
   const artwork = Object.fromEntries(Object.keys(ART_FILES).map(name => [
     name, { name, naturalWidth: 100, naturalHeight: 100 },
   ]));
@@ -38,5 +39,58 @@ test('upgrading each tower draws its matching level sprite', () => {
     draws.length = 0;
     renderer.render(game, null, null, null, 0, false);
     assert.equal(draws[1], artwork[type], `${type} rebuilt after reclaim`);
+  }
+});
+
+test('tower sprites stay fixed while automatically targeting moving enemies', () => {
+  let transform = { x: 0, y: 0, angle: 0 };
+  const stack = [], draws = [], flashes = [];
+  const context = new Proxy({
+    globalAlpha: 1,
+    save() { stack.push({ ...transform }); },
+    restore() { transform = stack.pop(); },
+    translate(x, y) { transform.x += x; transform.y += y; },
+    rotate(angle) { transform.angle += angle; },
+    drawImage(image) { draws.push({ image, transform: { ...transform } }); },
+    ellipse(x, y, rx, ry) {
+      if (this.shadowBlur === 12 && rx === 4 && ry === 4) flashes.push({ x, y, transform: { ...transform } });
+    },
+  }, {
+    get(target, key) { return key in target ? target[key] : () => {}; },
+  });
+  const artwork = Object.fromEntries(Object.keys(ART_FILES).map(name => [
+    name, { name, naturalWidth: 100, naturalHeight: 100 },
+  ]));
+  const renderer = Object.assign(Object.create(Renderer.prototype), {
+    ctx: context, background: {}, artwork,
+  });
+
+  for (const type of ['needle', 'cinder', 'wisp']) {
+    const game = new Game();
+    assert.equal(game.build(type, 1), true);
+    game.startWave();
+    game.queue = ['bramble'];
+    game.spawnTimer = 100;
+    const enemy = { id: 1, type: 'bramble', hp: 1000, maxHp: 1000, distance: 220, ...pointOnPath(220), slowTimer: 0, flash: 0 };
+    game.enemies = [enemy];
+    game.update(0.01);
+    assert.equal(game.projectiles[0].target, enemy, `${type} fires at the enemy`);
+    draws.length = 0; flashes.length = 0;
+    renderer.render(game, null, null, null, 0, false);
+    const first = draws.find(draw => draw.image === artwork[type]).transform;
+    const firstFlash = flashes[0];
+    assert.ok(firstFlash, `${type} shows firing feedback`);
+
+    enemy.distance = 420;
+    Object.assign(enemy, pointOnPath(enemy.distance));
+    game.update(0.01);
+    draws.length = 0; flashes.length = 0;
+    renderer.render(game, null, null, null, 0, false);
+    const second = draws.find(draw => draw.image === artwork[type]).transform;
+    assert.deepEqual(first, { x: 295, y: 270, angle: 0 }, `${type} sprite starts fixed`);
+    assert.deepEqual(second, first, `${type} sprite does not follow the enemy or recoil`);
+    assert.deepEqual(flashes[0], firstFlash, `${type} firing feedback stays fixed`);
+    for (let i = 0; i < 40 && enemy.hp === enemy.maxHp; i++) game.update(0.05);
+    assert.ok(enemy.hp < enemy.maxHp, `${type} projectile still damages the enemy`);
   }
 });

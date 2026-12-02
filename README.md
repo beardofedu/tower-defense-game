@@ -24,7 +24,7 @@ Deploy `dist/` to any static host, including GitHub Pages. All paths are relativ
 - Choose **Needle** (70 salvage), **Cinder** (115), or **Wisp** (90), then click a numbered build site.
 - Send each wave when ready. Build and upgrade during combat, too.
 - Click an installed tower for two upgrade tiers or a 70% reclaim refund. Each level has its own visual design.
-- Needle delivers fast single-target fire; Cinder deals splash damage; Wisp slows groups by 52%. Mix roles and cover multiple bends.
+- Towers stay stationary and fire automatically. Needle delivers fast single-target fire; Cinder deals splash damage; Wisp slows groups by 52%. Mix roles and cover multiple bends.
 - Defeated creatures yield salvage. Cleared waves grant `45 + 10 × wave` extra salvage. Every escaped creature costs one of your 20 integrity.
 - Survive all six waves to win. Zero integrity loses. **Defend again** resets the entire game; **Restart** asks for confirmation during an active campaign.
 - Keys **1 / 2 / 3** select towers, **Escape** clears selection, **Space** pauses. The field manual provides keyboard-accessible site buttons. Touch controls and narrow screens are supported.

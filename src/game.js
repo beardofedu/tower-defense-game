@@ -72,7 +72,7 @@ export class Game {
     if (!config || !site || this.towers.some(t => t.siteId === siteId) || this.phase === 'won' || this.phase === 'lost') return false;
     if (this.gold < config.cost) return false;
     this.gold -= config.cost;
-    this.towers.push({ type, siteId, x: site.x, y: site.y, level: 1, cooldown: 0, angle: -Math.PI / 2, spent: config.cost, recoil: 0 });
+    this.towers.push({ type, siteId, x: site.x, y: site.y, level: 1, cooldown: 0, spent: config.cost, flash: 0 });
     return true;
   }
   upgrade(siteId) {
@@ -122,15 +122,18 @@ export class Game {
       Object.assign(enemy, pointOnPath(enemy.distance));
       if (enemy.distance >= PATH_LENGTH) { enemy.escaped = true; enemy.hp = 0; this.lives--; }
     }
-    if (this.lives <= 0) { this.lives = 0; this.phase = 'lost'; return; }
+    if (this.lives <= 0) {
+      this.lives = 0; this.phase = 'lost';
+      for (const tower of this.towers) tower.flash = 0;
+      return;
+    }
     for (const tower of this.towers) {
-      tower.cooldown -= dt; tower.recoil = Math.max(0, tower.recoil - dt * 5);
+      tower.cooldown -= dt; tower.flash = Math.max(0, tower.flash - dt * 5);
       const stats = towerStats(tower);
       const target = this.enemies.filter(e => e.hp > 0 && Math.hypot(e.x - tower.x, e.y - tower.y) <= stats.range).sort((a, b) => b.distance - a.distance)[0];
       if (!target) continue;
-      tower.angle = Math.atan2(target.y - tower.y, target.x - tower.x);
       if (tower.cooldown > 0) continue;
-      tower.cooldown = stats.interval; tower.recoil = 1;
+      tower.cooldown = stats.interval; tower.flash = 1;
       this.projectiles.push({ x: tower.x, y: tower.y - 12, target, type: tower.type, damage: stats.damage, color: stats.color, speed: tower.type === 'cinder' ? 280 : 620 });
     }
     for (const p of this.projectiles) {
@@ -154,6 +157,7 @@ export class Game {
     this.effects = this.effects.filter(e => (e.life -= dt) > 0);
     if (!this.queue.length && !this.enemies.length) {
       this.gold += 45 + this.wave * 10; this.projectiles = []; this.effects = [];
+      for (const tower of this.towers) tower.flash = 0;
       this.phase = this.wave === WAVES.length ? 'won' : 'build';
     }
   }
