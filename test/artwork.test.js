@@ -31,12 +31,12 @@ test('a failed asset rejects loading with the failing filename, rather than a pa
   const failure = new Error('Image decode failed');
   globalThis.Image = class {
     async decode() {
-      if (this.src.endsWith('/elder.png')) throw failure;
+      if (this.src.endsWith('/wisp-3.png')) throw failure;
     }
   };
   try {
     await assert.rejects(loadArtwork(), {
-      message: 'Could not load elder artwork (elder.png).',
+      message: 'Could not load wisp3 artwork (wisp-3.png).',
       cause: failure,
     });
   } finally {

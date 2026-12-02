@@ -1,6 +1,6 @@
 import { Game, SITES, TOWERS, WAVES, upgradeCost, towerStats } from './game.js';
 import { Renderer } from './render.js';
-import { loadArtwork } from './artwork.js';
+import { loadArtwork, towerArtwork } from './artwork.js';
 
 const $ = id => document.getElementById(id);
 $('battle').setAttribute('aria-busy', 'true');
@@ -105,7 +105,7 @@ function updateUI() {
   const tower = game.towers.find(t => t.siteId === selectedSite), config = tower ? TOWERS[tower.type] : TOWERS[selectedType];
   if (tower) {
     const stats = towerStats(tower);
-    $('selection').innerHTML = `<p class="selection-heading">${config.name.toUpperCase()} · SITE ${String(tower.siteId + 1).padStart(2, '0')} · LV ${tower.level}</p><div class="selection-stats"><span>DMG ${Math.round(stats.damage)}</span><span>RANGE ${stats.range}</span><span>RATE ${(1 / stats.interval).toFixed(1)}/s</span></div><div class="selection-actions"><button class="small-button" id="upgrade" ${ended || tower.level === 3 || game.gold < upgradeCost(tower) ? 'disabled' : ''}>${tower.level === 3 ? 'Fully upgraded' : `Upgrade · ◆ ${upgradeCost(tower)}`}</button><button class="small-button sell-button" id="sell" ${ended ? 'disabled' : ''}>Reclaim · ◆ ${Math.floor(tower.spent * .7)}</button></div>`;
+    $('selection').innerHTML = `<div class="selection-current"><img class="selection-portrait" src="${towerArtwork(artwork, tower).src}" alt=""><div><p class="selection-heading">${config.name.toUpperCase()} · SITE ${String(tower.siteId + 1).padStart(2, '0')} · LV ${tower.level}</p><div class="selection-stats"><span>DMG ${Math.round(stats.damage)}</span><span>RANGE ${stats.range}</span><span>RATE ${(1 / stats.interval).toFixed(1)}/s</span></div></div></div><div class="selection-actions"><button class="small-button" id="upgrade" ${ended || tower.level === 3 || game.gold < upgradeCost(tower) ? 'disabled' : ''}>${tower.level === 3 ? 'Fully upgraded' : `Upgrade · ◆ ${upgradeCost(tower)}`}</button><button class="small-button sell-button" id="sell" ${ended ? 'disabled' : ''}>Reclaim · ◆ ${Math.floor(tower.spent * .7)}</button></div>`;
     $('upgrade').addEventListener('click', () => { if (game.upgrade(tower.siteId)) toast(`${config.name} upgraded to level ${tower.level}.`); updateUI(); });
     $('sell').addEventListener('click', () => { game.sell(tower.siteId); selectedSite = null; toast('Tower reclaimed. Site available.'); updateUI(); });
   } else {

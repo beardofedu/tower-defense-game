@@ -8,5 +8,6 @@
 @media(max-width:480px){.mission-tag{display:none}.mission-heading{display:block}.intro{max-width:none}h1{font-size:40px}}
 @media(max-width:380px){.game-layout{grid-template-columns:minmax(0,1fr)}.field-toolbar{gap:10px;padding:0 10px}.stat{gap:4px}.speed{margin-left:-5px}.command-panel{padding:15px}.tower-card{min-width:0;padding:9px 6px}.tower-name{font-size:17px}.tower-price{font-size:9px}.below-field{font-size:7px}.hint-divider{margin:0 3px}}
 .tower-icon{object-fit:contain;filter:drop-shadow(0 3px 3px #0005)}
+.selection-current{display:grid;grid-template-columns:48px minmax(0,1fr);gap:10px;align-items:center;margin-bottom:10px}.selection-portrait{width:48px;height:60px;object-fit:contain;filter:drop-shadow(0 3px 3px #0005)}.selection-current .selection-stats{margin-bottom:0;gap:8px;flex-wrap:wrap}
 .toast{left:16px;transform:none;white-space:normal;max-width:43%;text-align:left}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}

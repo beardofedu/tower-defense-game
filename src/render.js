@@ -1,4 +1,5 @@
 import { WIDTH, HEIGHT, ROUTE, SITES, TOWERS, ENEMIES, towerStats, pointOnPath } from './game.js';
+import { towerArtwork } from './artwork.js';
 
 function randomSource(seed) {
   return () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
@@ -32,14 +33,14 @@ function drawSprite(ctx, image, x, y, height, anchor = 0.5) {
 
 function drawTower(ctx, tower, artwork) {
   const color = TOWERS[tower.type].color;
-  const height = tower.type === 'cinder' ? 77 : 87;
+  const height = (tower.type === 'cinder' ? 77 : 87) * (1 + (tower.level - 1) * 0.05);
   ctx.save();
   ctx.translate(tower.x, tower.y);
   ellipse(ctx, 3, 5, 28, 14, '#0b171b70');
   ctx.save();
   if (tower.type === 'needle') ctx.rotate(tower.angle + Math.PI / 2);
   ctx.translate(0, (tower.recoil || 0) * 2);
-  drawSprite(ctx, artwork[tower.type], 0, 0, height, 0.76);
+  drawSprite(ctx, towerArtwork(artwork, tower), 0, 0, height, 0.76);
   ctx.restore();
 
   if (tower.recoil > 0) {
