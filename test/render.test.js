@@ -4,7 +4,7 @@ import { ART_FILES } from '../src/artwork.js';
 import { ENEMIES, Game, pointOnPath, SITES, TOWERS } from '../src/game.js';
 import { Renderer } from '../src/render.js';
 
-test('empty sites draw numbered foundations, hover feedback and placement previews', () => {
+test('empty sites draw unnumbered foundations, hover feedback and placement previews', () => {
   const draws = [], labels = [], outlines = [];
   const context = new Proxy({
     drawImage(image, x, y, width, height) { draws.push({ image, x, y, width, height }); },
@@ -29,7 +29,7 @@ test('empty sites draw numbered foundations, hover feedback and placement previe
   const foundations = render();
   assert.equal(foundations.length, SITES.length);
   assert.ok(foundations.every(draw => draw.width === 62 && draw.height === 62 * 212 / 384));
-  assert.deepEqual(labels, SITES.map(site => String(site.id + 1).padStart(2, '0')));
+  assert.deepEqual(labels, []);
   assert.equal(outlines.length, 0);
 
   render(null, 0);

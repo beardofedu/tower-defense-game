@@ -218,11 +218,6 @@ export class Renderer {
         ctx.lineWidth = 1.5;
         ctx.stroke();
       }
-      ellipse(ctx, site.x, site.y - 2, 10, 7, '#13211cdc');
-      ctx.font = '600 10px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = active ? '#fff0bd' : '#e5dfc3';
-      ctx.fillText(String(site.id + 1).padStart(2, '0'), site.x, site.y + 1);
       if (active && selectedType) {
         ctx.globalAlpha = 0.65;
         drawTower(ctx, { ...site, type: selectedType, level: 1 }, this.artwork);
