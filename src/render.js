@@ -79,32 +79,62 @@ export class Renderer {
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
-    // The road uses the simulation's exact curve, not a baked-in painted approximation.
-    for (const [width, color] of [
-      [63, '#352f1c18'], [57, '#443b2330'], [51, '#76674666'],
-      [45, '#a08e68'], [39, '#c2af87'], [28, '#d3bf972e'],
-    ]) {
+    // The road uses the simulation's exact curve, textured with the generated trail surface.
+    for (const [width, color] of [[66, '#1f1a0e1c'], [58, '#2d26152e']]) {
       ctx.lineWidth = width;
       ctx.strokeStyle = color;
       route(ctx);
       ctx.stroke();
     }
-    // Clip fine gravel to the road without rasterizing the entire battlefield.
-    const mask = document.createElement('canvas');
-    mask.width = WIDTH;
-    mask.height = HEIGHT;
-    const gravel = mask.getContext('2d');
-    for (let i = 0; i < 12500; i++) {
-      const x = rand() * WIDTH, y = rand() * HEIGHT;
-      ellipse(gravel, x, y, 0.3 + rand() * 1.4, 0.2 + rand() * 0.8, i % 2 ? '#f5e1b45c' : '#6957384a');
+    const scale = Math.min(window.devicePixelRatio || 1, 2);
+    const layer = document.createElement('canvas');
+    layer.width = WIDTH * scale;
+    layer.height = HEIGHT * scale;
+    const road = layer.getContext('2d');
+    road.scale(scale, scale);
+    road.lineJoin = road.lineCap = 'round';
+    road.strokeStyle = '#fff';
+    // Feather the trail edge so it settles into the grass instead of reading as a flat stroke.
+    for (const [width, alpha] of [[52, 0.25], [49, 0.5], [46, 0.8], [43, 1]]) {
+      road.globalAlpha = alpha;
+      road.lineWidth = width;
+      route(road);
+      road.stroke();
     }
-    gravel.globalCompositeOperation = 'destination-in';
-    gravel.lineWidth = 35;
-    gravel.lineJoin = gravel.lineCap = 'round';
-    gravel.strokeStyle = '#fff';
-    route(gravel);
-    gravel.stroke();
-    ctx.drawImage(mask, 0, 0);
+    road.globalAlpha = 1;
+    road.globalCompositeOperation = 'source-in';
+    road.fillStyle = road.createPattern(this.artwork.trail, 'repeat');
+    road.save();
+    road.scale(0.42, 0.42);
+    road.fillRect(0, 0, WIDTH / 0.42, HEIGHT / 0.42);
+    road.restore();
+    road.globalCompositeOperation = 'source-atop';
+    road.lineWidth = 50;
+    road.strokeStyle = '#3a2f1a38';
+    route(road);
+    road.stroke();
+    road.lineWidth = 22;
+    road.strokeStyle = '#f3dfae14';
+    route(road);
+    road.stroke();
+    ctx.drawImage(layer, 0, 0, WIDTH, HEIGHT);
+    // Scatter a few edge stones so the trail border feels worn into the meadow.
+    for (let i = 0; i < ROUTE.length; i++) {
+      if (rand() < 0.62) continue;
+      const [x, y] = ROUTE[i];
+      const next = ROUTE[Math.min(i + 1, ROUTE.length - 1)];
+      const angle = Math.atan2(next[1] - y, next[0] - x) + Math.PI / 2;
+      const offset = (rand() < 0.5 ? -1 : 1) * (19 + rand() * 7);
+      const sx = x + Math.cos(angle) * offset + (rand() - 0.5) * 6, sy = y + Math.sin(angle) * offset + (rand() - 0.5) * 6;
+      const r = 1.3 + rand() * 2.8, tilt = rand() * Math.PI;
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.rotate(tilt);
+      ellipse(ctx, 0.9, 1.1, r, r * 0.65, '#1b1a1150');
+      ellipse(ctx, 0, 0, r, r * 0.65, ['#7d7864', '#938b72', '#6e6a58'][Math.floor(rand() * 3)]);
+      ellipse(ctx, -r * 0.25, -r * 0.2, r * 0.45, r * 0.25, '#c9c1a440');
+      ctx.restore();
+    }
 
     // Grounding shadows and UI overlays remain vector-sharp at every resolution.
     ellipse(ctx, 499, 638, 67, 22, '#11201675');
