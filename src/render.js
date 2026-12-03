@@ -38,6 +38,22 @@ function drawTower(ctx, tower, artwork) {
   ctx.translate(tower.x, tower.y);
   ellipse(ctx, 3, 5, 28, 14, '#0b171b70');
   drawSprite(ctx, towerArtwork(artwork, tower), 0, 0, height, 0.76);
+  if (tower.specialization) {
+    const branchIndex = Object.keys(TOWERS[tower.type].specializations).indexOf(tower.specialization);
+    ctx.fillStyle = '#17231ee8';
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(20, -height * 0.58, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#f2e7c2';
+    ctx.font = '600 8px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(branchIndex === 0 ? 'A' : 'B', 20, -height * 0.58);
+    ctx.textBaseline = 'alphabetic';
+  }
 
   if (tower.flash > 0) {
     const flashHeight = tower.type === 'needle' ? 0.72 : tower.type === 'cinder' ? 0.55 : 0.4;
@@ -323,8 +339,9 @@ export class Renderer {
     const ahead = pointOnPath(enemy.distance + 1);
     const facing = Math.atan2(ahead.y - enemy.y, ahead.x - enemy.x) - Math.PI / 2;
     ctx.save();
-    ctx.translate(enemy.x, enemy.y);
-    ellipse(ctx, 2, 5, config.radius * 1.1, config.radius * 0.55, '#18261c77');
+    const lift = enemy.flying ? 12 : 0;
+    ctx.translate(enemy.x, enemy.y - lift);
+    ellipse(ctx, enemy.flying ? 5 : 2, 5 + lift, config.radius * (enemy.flying ? 0.8 : 1.1), config.radius * 0.45, '#18261c77');
     if (enemy.slowTimer > 0) {
       ctx.strokeStyle = '#c2efffe6';
       ctx.lineWidth = 1.5;
@@ -335,9 +352,37 @@ export class Renderer {
     ctx.save();
     ctx.rotate(facing);
     if (enemy.flash > 0) ctx.filter = 'brightness(1.8)';
-    drawSprite(ctx, this.artwork[enemy.type], 0, bob, height);
+    else if (enemy.flying) ctx.filter = 'hue-rotate(20deg) saturate(.8)';
+    drawSprite(ctx, this.artwork[config.artwork || enemy.type], 0, bob, height);
+    if (config.healer) {
+      ctx.fillStyle = '#d7ed9f';
+      ctx.font = '700 12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('+', 0, -height * 0.52);
+      ctx.beginPath();
+      ctx.arc(0, 0, config.radius + 5, 0, Math.PI * 2);
+      ctx.strokeStyle = '#a8d27d66';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+    if (config.splitsInto) {
+      ctx.strokeStyle = '#e9b86cbb';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, config.radius + 4, -0.65, 0.65);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, config.radius + 4, Math.PI - 0.65, Math.PI + 0.65);
+      ctx.stroke();
+    }
     ctx.restore();
     const width = Math.max(25, config.radius * 2.2), y = -height / 2 - 8;
+    if (enemy.shieldMax > 0) {
+      ctx.fillStyle = '#162b32';
+      ctx.fillRect(-width / 2 - 1, y - 4, width + 2, 3);
+      ctx.fillStyle = '#7ce0ed';
+      ctx.fillRect(-width / 2, y - 3, width * Math.max(0, enemy.shieldHp / enemy.shieldMax), 1.5);
+    }
     ctx.fillStyle = '#1d2b20';
     ctx.fillRect(-width / 2 - 1, y - 1, width + 2, 6);
     ctx.fillStyle = enemy.hp / enemy.maxHp > 0.4 ? '#cfdd9a' : '#f0a26e';
