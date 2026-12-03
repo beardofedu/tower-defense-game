@@ -1,8 +1,48 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ART_FILES } from '../src/artwork.js';
-import { ENEMIES, Game, pointOnPath, TOWERS } from '../src/game.js';
+import { ENEMIES, Game, pointOnPath, SITES, TOWERS } from '../src/game.js';
 import { Renderer } from '../src/render.js';
+
+test('empty sites draw numbered foundations, hover feedback and placement previews', () => {
+  const draws = [], labels = [], outlines = [];
+  const context = new Proxy({
+    drawImage(image, x, y, width, height) { draws.push({ image, x, y, width, height }); },
+    fillText(text) { labels.push(text); },
+    ellipse(x, y, rx, ry) {
+      if (rx === 31 && ry === 18) outlines.push({ x, y });
+    },
+  }, {
+    get(target, key) { return key in target ? target[key] : () => {}; },
+  });
+  const artwork = Object.fromEntries(Object.keys(ART_FILES).map(name => [
+    name, { name, naturalWidth: 384, naturalHeight: name === 'foundation' ? 212 : 384 },
+  ]));
+  const renderer = Object.assign(Object.create(Renderer.prototype), { ctx: context, background: {}, artwork });
+  const game = new Game();
+  const render = (selectedType = null, hoverSite = null) => {
+    draws.length = 0; labels.length = 0; outlines.length = 0;
+    renderer.render(game, selectedType, null, hoverSite, 0, false);
+    return draws.filter(draw => draw.image === artwork.foundation);
+  };
+
+  const foundations = render();
+  assert.equal(foundations.length, SITES.length);
+  assert.ok(foundations.every(draw => draw.width === 62 && draw.height === 62 * 212 / 384));
+  assert.deepEqual(labels, SITES.map(site => String(site.id + 1).padStart(2, '0')));
+  assert.equal(outlines.length, 0);
+
+  render(null, 0);
+  assert.deepEqual(outlines, [{ x: SITES[0].x, y: SITES[0].y - 2 }]);
+  assert.equal(draws.some(draw => draw.image === artwork.needle), false);
+  render('needle', 0);
+  assert.ok(draws.some(draw => draw.image === artwork.needle));
+
+  game.build('needle', 0);
+  assert.equal(render().length, SITES.length - 1, 'occupied sites no longer show an empty foundation');
+  game.sell(0);
+  assert.equal(render().length, SITES.length, 'reclaimed sites restore their foundation');
+});
 
 test('upgrading each tower draws its matching level sprite', () => {
   const draws = [];
@@ -34,16 +74,16 @@ test('upgrading each tower draws its matching level sprite', () => {
       const expected = level === 3
         ? artwork[game.towers[0].specializationArtwork]
         : artwork[`${type}${level === 1 ? '' : level}`];
-      assert.equal(draws[1], expected, `${type} level ${level}`);
+      assert.ok(draws.includes(expected), `${type} level ${level}`);
     }
     assert.equal(game.sell(0), true);
     draws.length = 0;
     renderer.render(game, type, null, 0, 0, false);
-    assert.equal(draws[1], artwork[type], `${type} placement preview`);
+    assert.ok(draws.includes(artwork[type]), `${type} placement preview`);
     assert.equal(game.build(type, 0), true);
     draws.length = 0;
     renderer.render(game, null, null, null, 0, false);
-    assert.equal(draws[1], artwork[type], `${type} rebuilt after reclaim`);
+    assert.ok(draws.includes(artwork[type]), `${type} rebuilt after reclaim`);
   }
 });
 

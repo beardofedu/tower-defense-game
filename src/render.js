@@ -5,14 +5,6 @@ function randomSource(seed) {
   return () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
 }
 
-function polygon(ctx, points, fill, stroke) {
-  ctx.beginPath();
-  points.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
-  ctx.closePath();
-  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
-  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1; ctx.stroke(); }
-}
-
 function ellipse(ctx, x, y, rx, ry, fill) {
   ctx.beginPath();
   ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
@@ -209,28 +201,33 @@ export class Renderer {
     }
     for (const site of SITES) {
       if (game.towers.some(t => t.siteId === site.id)) continue;
-      const active = selectedType && (hoverSite === site.id || selectedSite === site.id);
-      ellipse(ctx, site.x + 2, site.y + 4, 27, 16, '#17251d77');
-      polygon(ctx, [
-        [site.x - 25, site.y - 4], [site.x - 13, site.y - 19], [site.x + 14, site.y - 19],
-        [site.x + 26, site.y - 4], [site.x + 14, site.y + 14], [site.x - 14, site.y + 14],
-      ], active ? '#c8c59b80' : '#314038b3', active ? '#ffe4a3' : '#c9c7a2bb');
-      ctx.beginPath();
-      ctx.ellipse(site.x, site.y - 2, 17, 12, 0, 0, Math.PI * 2);
-      ctx.strokeStyle = selectedType ? '#ebd6a8' : '#c0c6a9bb';
-      ctx.lineWidth = 1;
-      ctx.setLineDash([3, 4]);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.font = '11px sans-serif';
+      const active = hoverSite === site.id || selectedSite === site.id;
+      ctx.save();
+      ellipse(ctx, site.x + 2, site.y + 5, 29, 15, '#17251d66');
+      if (active) {
+        ctx.shadowColor = '#f2ce89';
+        ctx.shadowBlur = 10;
+      }
+      const foundationHeight = 62 * this.artwork.foundation.naturalHeight / this.artwork.foundation.naturalWidth;
+      drawSprite(ctx, this.artwork.foundation, site.x, site.y - 2, foundationHeight);
+      ctx.shadowBlur = 0;
+      if (active) {
+        ctx.beginPath();
+        ctx.ellipse(site.x, site.y - 2, 31, 18, 0, 0, Math.PI * 2);
+        ctx.strokeStyle = '#f2ce89cc';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+      ellipse(ctx, site.x, site.y - 2, 10, 7, '#13211cdc');
+      ctx.font = '600 10px sans-serif';
       ctx.textAlign = 'center';
       ctx.fillStyle = active ? '#fff0bd' : '#e5dfc3';
-      ctx.fillText(String(site.id + 1).padStart(2, '0'), site.x, site.y + 2);
-      if (active) {
+      ctx.fillText(String(site.id + 1).padStart(2, '0'), site.x, site.y + 1);
+      if (active && selectedType) {
         ctx.globalAlpha = 0.65;
         drawTower(ctx, { ...site, type: selectedType, level: 1 }, this.artwork);
-        ctx.globalAlpha = 1;
       }
+      ctx.restore();
     }
     for (const [x, y, angle] of [
       [55, 155, 0], [205, 305, Math.PI / 2], [365, 435, 0], [515, 270, -Math.PI / 2],

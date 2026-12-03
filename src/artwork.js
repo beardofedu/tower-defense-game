@@ -1,6 +1,7 @@
 export const ART_FILES = {
   terrain: 'briar-hollow.webp',
   trail: 'trail.webp',
+  foundation: 'foundation.png',
   needle: 'needle.png',
   needle2: 'needle-2.png',
   needle3: 'needle-3.png',
