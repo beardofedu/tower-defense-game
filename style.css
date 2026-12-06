@@ -23,3 +23,33 @@
 .specialization-selected{margin:8px 0}
 @media(max-width:760px){.specialization-options{max-width:440px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.header-actions{display:flex;gap:8px;align-items:center}
+.campaign-controls{display:flex;flex-wrap:wrap;gap:14px;align-items:end;padding:15px;background:#1c2520;border:1px solid var(--line);border-radius:5px;margin-bottom:18px}
+label{font-size:12px;display:block;color:#c9d3bd}
+select{display:block;width:100%;margin-top:7px;background:#18231c;color:#e5e6db;border:1px solid #647154;border-radius:4px;padding:9px;font:inherit}
+input:focus-visible,select:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
+.campaign-controls .small-button{flex:0 0 auto;font-size:12px;padding:10px}
+.campaign-controls p{flex-basis:100%;font-size:11px;line-height:1.6;color:#aab59b;margin:0}
+#save-warning{padding:12px;border:1px solid #ce9c61;background:#3a291e;font-size:12px;line-height:1.6}
+.wave-intelligence{font-size:10px;color:#bdc6b1;border:1px solid var(--line);border-radius:4px;padding:10px;margin-bottom:12px}
+.wave-intelligence summary{cursor:pointer;color:var(--amber);font-weight:600}
+.wave-intelligence p{margin:8px 0;line-height:1.5}.wave-intelligence strong,.wave-intelligence small{display:block}.wave-intelligence small{font-size:9px;color:#a6b49c}
+.boss-status{font-size:11px;line-height:1.6;color:#efc582;background:#392c20;padding:10px;border:1px solid #775a39;border-radius:4px}
+dialog{background:#1c2720;color:#e5e6db;border:1px solid #647154;border-radius:8px;width:min(700px,94vw);max-height:88vh;padding:24px;box-shadow:0 20px 90px #0008}
+dialog::backdrop{background:#08140bd9}
+.settings-heading{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.settings-heading h2{font:32px "Barlow Condensed",sans-serif;margin:0}
+.settings-section{border-top:1px solid var(--line);margin-top:20px;padding-top:12px}
+.settings-section h3{font:23px "Barlow Condensed",sans-serif;margin:8px 0}
+.settings-section p{font-size:12px;line-height:1.7;color:#aebba4}
+.settings-section select{margin-bottom:12px}
+.mixer-row{display:grid;grid-template-columns:1fr 1.3fr;gap:12px;align-items:center;margin:16px 0}
+.mixer-row .check-label{grid-column:2}.check-label{display:flex;align-items:center;gap:9px;margin:12px 0;font-size:12px}
+input[type=range]{width:100%;accent-color:var(--amber)}input[type=checkbox]{accent-color:var(--cyan)}
+output{margin-left:6px;color:var(--amber)}
+.reward-row{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:12px 0;border-bottom:1px solid var(--line)}
+.reward-row strong,.achievement strong{font-size:13px}.reward-row p{margin:6px 0}
+.reward-row .small-button{flex:0 0 auto;font-size:11px;padding:10px}
+.achievement{padding:12px;margin:8px 0;border:1px solid var(--line);border-radius:4px}
+.achievement p{margin:5px 0}.achievement small{font-size:11px;color:var(--amber)}.achievement.earned{border-color:#799767;background:#2c3828}
+@media(max-width:760px){.header-actions .icon-button{font-size:10px;padding:8px}.header-actions #restart span{display:none}.masthead{gap:8px}.campaign-controls label{flex:1;min-width:130px}.campaign-controls .small-button{width:100%}.settings-heading h2{font-size:26px}.mixer-row{grid-template-columns:1fr}.mixer-row .check-label{grid-column:1}.reward-row{align-items:start}.toast{max-width:70%}}

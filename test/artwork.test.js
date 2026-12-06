@@ -47,3 +47,44 @@ test('a failed asset rejects loading with the failing filename, rather than a pa
     else globalThis.Image = original;
   }
 });
+
+test('unlockable tower models load only manifest-listed files and fall back when files fail', async () => {
+  const { loadSkinArtwork, towerArtwork } = await import('../src/artwork.js');
+  const original = globalThis.Image, warn = console.warn;
+  globalThis.Image = class {
+    async decode() { if (this.src.endsWith('/skins/astral/wisp.png')) throw new Error('missing'); }
+  };
+  const warnings = [];
+  console.warn = message => warnings.push(message);
+  try {
+    const requested = [];
+    const skins = await loadSkinArtwork(async url => {
+      requested.push(url);
+      return { ok: true, json: async () => ({ gilded: ['needle', 'needle', 'trebuchet'], astral: ['wisp'] }) };
+    });
+    assert.ok(requested[0].endsWith('/assets/skins/manifest.json'));
+    assert.deepEqual(Object.keys(skins.gilded), ['needle']);
+    assert.ok(skins.gilded.needle.src.endsWith('/assets/skins/gilded/needle.png'));
+    assert.deepEqual(skins.astral, {});
+    assert.equal(warnings.length, 2);
+
+    const artwork = { needle3: { id: 'n3' }, needleDeadeye: { id: 'deadeye' }, cinder: { id: 'c' } };
+    assert.equal(towerArtwork(artwork, { type: 'needle', level: 3, specializationArtwork: 'needleDeadeye' }, skins.gilded), skins.gilded.needle);
+    assert.equal(towerArtwork(artwork, { type: 'cinder', level: 1 }, skins.gilded), artwork.cinder);
+    assert.equal(towerArtwork(artwork, { type: 'needle', level: 3, specializationArtwork: 'needleDeadeye' }), artwork.needleDeadeye);
+  } finally {
+    console.warn = warn;
+    if (original === undefined) delete globalThis.Image;
+    else globalThis.Image = original;
+  }
+});
+
+test('a missing or unreadable model manifest leaves every tower on its original model', async () => {
+  const { loadSkinArtwork } = await import('../src/artwork.js');
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    assert.deepEqual(await loadSkinArtwork(async () => ({ ok: false })), { gilded: {}, astral: {} });
+    assert.deepEqual(await loadSkinArtwork(async () => { throw new Error('offline'); }), { gilded: {}, astral: {} });
+  } finally { console.warn = warn; }
+});

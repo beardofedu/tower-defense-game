@@ -43,7 +43,45 @@ export const ART_FILES = {
   husk: 'husk.png',
 };
 
-export function towerArtwork(artwork, tower) {
+export const SKIN_IDS = ['gilded', 'astral'];
+export const SKIN_TOWERS = ['needle', 'cinder', 'wisp', 'lichen', 'stormglass', 'beacon'];
+export const skinFile = (skin, type) => `skins/${skin}/${type}.png`;
+
+// Unlockable models are optional: only manifest-listed files load, and any failure falls back to the original art.
+export async function loadSkinArtwork(fetchManifest = url => fetch(url)) {
+  const skins = Object.fromEntries(SKIN_IDS.map(id => [id, {}]));
+  let manifest;
+  try {
+    const response = await fetchManifest(new URL('../assets/skins/manifest.json', import.meta.url).href);
+    if (!response.ok) return skins;
+    manifest = await response.json();
+  } catch (error) {
+    console.warn('Tower model manifest could not load; using original models.', error);
+    return skins;
+  }
+  const jobs = [];
+  for (const skin of SKIN_IDS) {
+    const listed = Array.isArray(manifest?.[skin]) ? manifest[skin] : [];
+    for (const type of new Set(listed)) {
+      if (!SKIN_TOWERS.includes(type)) { console.warn(`Ignoring unknown tower "${type}" in ${skin} model manifest.`); continue; }
+      jobs.push((async () => {
+        const image = new Image();
+        image.src = new URL(`../assets/${skinFile(skin, type)}`, import.meta.url).href;
+        try {
+          await image.decode();
+          skins[skin][type] = image;
+        } catch (error) {
+          console.warn(`Could not load ${skinFile(skin, type)}; using the original model.`, error);
+        }
+      })());
+    }
+  }
+  await Promise.all(jobs);
+  return skins;
+}
+
+export function towerArtwork(artwork, tower, skinModels) {
+  if (skinModels?.[tower.type]) return skinModels[tower.type];
   if (tower.level === 3 && tower.specializationArtwork) return artwork[tower.specializationArtwork];
   return artwork[`${tower.type}${tower.level === 1 ? '' : tower.level}`];
 }

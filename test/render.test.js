@@ -4,6 +4,47 @@ import { ART_FILES } from '../src/artwork.js';
 import { ENEMIES, Game, pointOnPath, SITES, TOWERS } from '../src/game.js';
 import { Renderer } from '../src/render.js';
 
+test('map rebuild uses existing background dimensions after device pixel ratio changes', () => {
+  const previousWindow = globalThis.window;
+  try {
+    for (const [initialDpr, currentDpr] of [[1, 2], [2, 1]]) {
+      globalThis.window = { devicePixelRatio: currentDpr };
+      const operations = [];
+      const backgroundContext = {
+        clearRect(...args) { operations.push(['clear', ...args]); },
+        setTransform(...args) { operations.push(['transform', ...args]); },
+      };
+      const canvas = { width: 1000 * initialDpr, height: 680 * initialDpr };
+      const background = {
+        width: 1000 * initialDpr, height: 680 * initialDpr,
+        getContext() { return backgroundContext; },
+      };
+      const ctx = new Proxy({}, { get: () => () => {} });
+      const game = new Game();
+      game.sites = [];
+      const renderer = Object.assign(Object.create(Renderer.prototype), {
+        canvas, ctx, background, map: null,
+        createTerrain(context) {
+          assert.equal(context, backgroundContext);
+          operations.push(['terrain']);
+        },
+      });
+
+      renderer.render(game, null, null, null, 0, false);
+      assert.deepEqual(operations, [
+        ['clear', 0, 0, 1000, 680],
+        ['transform', initialDpr, 0, 0, initialDpr, 0, 0],
+        ['terrain'],
+      ]);
+      assert.deepEqual([canvas.width, canvas.height], [1000 * initialDpr, 680 * initialDpr]);
+      assert.deepEqual([background.width, background.height], [1000 * initialDpr, 680 * initialDpr]);
+    }
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  }
+});
+
 test('empty sites draw unnumbered foundations, hover feedback and placement previews', () => {
   const draws = [], labels = [], outlines = [];
   const context = new Proxy({
@@ -156,6 +197,7 @@ test('tower sprites stay fixed while automatically targeting moving enemies', ()
   }, {
     get(target, key) { return key in target ? target[key] : () => {}; },
   });
+
   const artwork = Object.fromEntries(Object.keys(ART_FILES).map(name => [
     name, { name, naturalWidth: 100, naturalHeight: 100 },
   ]));
@@ -191,4 +233,24 @@ test('tower sprites stay fixed while automatically targeting moving enemies', ()
     for (let i = 0; i < 40 && enemy.hp === enemy.maxHp; i++) game.update(0.05);
     assert.ok(enemy.hp < enemy.maxHp, `${type} projectile still damages the enemy`);
   }
+});
+
+test('effect styles render distinct attack shapes and reduced effects suppress decorative work', () => {
+  const counts = {};
+  const p = { x: 250, y: 250, target: { x: 300, y: 300 }, type: 'cinder', age: 0.2, speed: 280, travelDistance: 150, color: '#f0b76b' };
+  const effect = { x: 300, y: 300, radius: 65, towerType: 'cinder', kind: 'ring', color: '#f0b76b' };
+  for (const visual of ['painterly', 'tactical', 'arcane']) {
+    let ellipses = 0, arcs = 0;
+    const ctx = new Proxy({ ellipse() { ellipses++; }, arc() { arcs++; } }, { get: (target, key) => key in target ? target[key] : () => {} });
+    const renderer = Object.assign(Object.create(Renderer.prototype), { settings: { visual } });
+    renderer.drawProjectile(ctx, p); renderer.drawImpact(ctx, effect, 0.4);
+    counts[visual] = { ellipses, arcs };
+    ellipses = 0; arcs = 0;
+    renderer.settings.reducedEffects = true;
+    renderer.drawProjectile(ctx, p); renderer.drawImpact(ctx, effect, 0.4);
+    assert.equal(ellipses, 2, 'only projectile core remains');
+    assert.equal(arcs, 1, 'only readable impact outline remains');
+  }
+  assert.notDeepEqual(counts.painterly, counts.tactical);
+  assert.notDeepEqual(counts.arcane, counts.painterly);
 });
