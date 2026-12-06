@@ -263,6 +263,7 @@ function initSettings() {
   });
   updateSettings();
 }
+let selectionFocusSite = null;
 function updateUI() {
   const ended = ['won', 'lost'].includes(game.phase);
   $('gold').textContent = game.gold; $('lives').textContent = game.lives; $('wave').textContent = game.wave;
@@ -279,6 +280,8 @@ function updateUI() {
     button.setAttribute('aria-pressed', String(button.dataset.type === selectedType)); button.disabled = ended;
   }
   const tower = game.towers.find(t => t.siteId === selectedSite), config = tower ? TOWERS[tower.type] : TOWERS[selectedType];
+  const focused = $('selection').contains(document.activeElement) ? document.activeElement : null;
+  const focusKey = focused ? focused.id || focused.dataset.specialization : null;
   if (tower) {
     const stats = towerStats(tower);
     const specialization = config.specializations?.[tower.specialization];
@@ -306,7 +309,16 @@ function updateUI() {
         updateUI();
       });
     }
+    // Status refreshes replace the panel markup; keep keyboard focus on the equivalent control.
+    if (focusKey && tower.siteId === selectionFocusSite) {
+      const controls = [...$('selection').querySelectorAll('button')];
+      const replacement = controls.find(button => (button.id || button.dataset.specialization) === focusKey && !button.disabled)
+        || controls.find(button => !button.disabled);
+      replacement?.focus({ preventScroll: true });
+    }
+    selectionFocusSite = tower.siteId;
   } else {
+    selectionFocusSite = null;
     $('selection').innerHTML = `<p class="selection-heading">${config ? `${config.name.toUpperCase()} / FIELD NOTES` : 'TACTICAL NOTES'}</p><p class="selection-description">${config ? config.description : 'Select an installed tower to upgrade it, or combine different defenses around the bends.'}</p>`;
   }
   const next = WAVES[game.wave];

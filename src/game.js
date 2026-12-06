@@ -16,7 +16,7 @@ export const TOWERS = {
     rime: { name: 'Rimekeeper', description: 'A deeper chill lingers longer and bites harder.', artwork: 'wispRime', damageMultiplier: 1.2, slow: 0.32, slowDuration: 2.5, splash: 40, intervalMultiplier: 1.14 },
     veil: { name: 'Mistveil', description: 'A wider frost field slows more creatures at once.', artwork: 'wispVeil', damageMultiplier: 0.9, slow: 0.38, slowDuration: 2.35, splash: 49, intervalMultiplier: 1.08 },
   } },
-  lichen: { name: 'Lichen', role: 'ZONE · STEADY DAMAGE', cost: 105, range: 145, zoneRadius: 70, damage: 5.5, interval: 0, color: '#a8d27d', description: 'Saturates a small area with a living spore field that steadily wears down anything inside.', specializations: {
+  lichen: { name: 'Lichen', role: 'ZONE · STEADY DAMAGE', cost: 105, range: 145, zoneRadius: 100, damage: 5.5, interval: 0, color: '#a8d27d', description: 'Saturates a small area with a living spore field that steadily wears down anything inside.', specializations: {
     eldergrove: { name: 'Eldergrove', description: 'Spreads a broad, persistent field.', artwork: 'lichenEldergrove', damageMultiplier: 1.3, zoneRadiusMultiplier: 1.3 },
     bloom: { name: 'Virulent Bloom', description: 'Concentrates the spores into a smaller, more damaging zone.', artwork: 'lichenBloom', damageMultiplier: 1.8, zoneRadiusMultiplier: 0.86 },
   } },
@@ -295,6 +295,7 @@ export class Game {
         travelDistance: Math.hypot(target.x - tower.x, target.y - muzzleY),
         color: stats.color, speed: tower.type === 'cinder' ? 280 : 620, splash: stats.splash,
         slowDuration: stats.slowDuration, slow: stats.slow, chain: stats.chain, chainRange: stats.chainRange,
+        targetsAir: stats.targetsAir,
       });
     }
     for (const p of this.projectiles) {
@@ -320,7 +321,7 @@ export class Game {
           }
         } else if (radius) {
           for (const enemy of this.enemies) {
-            if (enemy.hp > 0 && Math.hypot(enemy.x - p.target.x, enemy.y - p.target.y) <= radius) {
+            if (enemy.hp > 0 && (!enemy.flying || p.targetsAir) && Math.hypot(enemy.x - p.target.x, enemy.y - p.target.y) <= radius) {
               this.hit(enemy, p.damage, p.color);
               if (p.type === 'wisp') { enemy.slowTimer = p.slowDuration; enemy.slowFactor = p.slow; }
             }
