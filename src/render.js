@@ -173,9 +173,8 @@ export class Renderer {
       this.map = game.map;
       if (this.canvas) {
         const background = this.background.getContext('2d');
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
         background.clearRect(0, 0, WIDTH, HEIGHT);
-        background.setTransform(dpr, 0, 0, dpr, 0, 0);
+        background.setTransform(this.background.width / WIDTH, 0, 0, this.background.height / HEIGHT, 0, 0);
         this.createTerrain(background);
       }
     }

@@ -52,9 +52,16 @@ const audio = new AudioMixer(profile.settings);
 $('battle').setAttribute('aria-busy', 'false');
 $('toast').textContent = 'Choose a defense. Claim a build site.';
 let selectedType = 'needle', selectedSite = null, hoverSite = null, paused = false, speed = 1, elapsed = 0, lastTime = 0, toastUntil = 0, lastSignature = '';
-const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
+let reducedMotion = motionPreference.matches;
 let pausedBeforeSettings = false, runResearch = 0, earnedThisRun = [];
 if (reducedMotion) renderer.settings = { ...profile.settings, reducedEffects: true };
+motionPreference.addEventListener('change', event => {
+  const matches = event.matches;
+  reducedMotion = matches;
+  renderer.settings = { ...profile.settings, reducedEffects: reducedMotion || profile.settings.reducedEffects };
+  updateSettings();
+});
 let skins = {};
 loadSkinArtwork().then(loaded => {
   skins = renderer.skins = loaded;
@@ -164,6 +171,7 @@ function updateSettings() {
     : installed === SKIN_TOWERS.length ? COSMETICS[settings.cosmetic].description
       : `${COSMETICS[settings.cosmetic].description} ${installed} of ${SKIN_TOWERS.length} models installed; the rest show the original model with an aura.`;
   $('research-balance').textContent = ` / ${profile.research} research`;
+  const focusedUpgrade = $('workshop-list').contains(document.activeElement) ? document.activeElement.dataset.upgrade : null;
   $('workshop-list').innerHTML = Object.entries(UPGRADES).map(([id, upgrade]) => {
     const rank = profile.upgrades[id], cost = upgrade.cost + rank * 2;
     return `<div class="reward-row"><div><strong>${upgrade.name} / ${rank} of ${upgrade.max}</strong><p>${upgrade.description}</p></div><button class="small-button" data-upgrade="${id}" ${rank === upgrade.max || profile.research < cost ? 'disabled' : ''}>${rank === upgrade.max ? 'Max rank' : `Train / ${cost} research`}</button></div>`;
@@ -174,6 +182,12 @@ function updateSettings() {
       audio.play({ kind: 'upgrade' });
     }
   });
+  if (focusedUpgrade) {
+    const buttons = [...$('workshop-list').querySelectorAll('button')];
+    const replacement = buttons.find(button => button.dataset.upgrade === focusedUpgrade && !button.disabled)
+      || buttons.find(button => !button.disabled) || $('settings-close');
+    replacement.focus({ preventScroll: true });
+  }
   $('achievement-list').innerHTML = ACHIEVEMENTS.map(a => `<div class="achievement ${profile.achievements.includes(a.id) ? 'earned' : ''}"><strong>${profile.achievements.includes(a.id) ? 'Earned' : 'Locked'} / ${a.name}</strong><p>${a.description}</p><small>Reward: ${a.reward}</small></div>`).join('');
 }
 function intelligence() {
@@ -207,7 +221,7 @@ function initSettings() {
   campaignDescription();
   for (const id of ['map-select', 'challenge-select']) $(id).addEventListener('change', campaignDescription);
   $('deploy').addEventListener('click', () => {
-    if (game.wave > 0 && !['won', 'lost'].includes(game.phase) && !window.confirm('Begin a new defense? Unfinished research and current defense will be lost.')) return;
+    if ((game.wave > 0 || game.stats.built > 0) && !['won', 'lost'].includes(game.phase) && !window.confirm('Begin a new defense? Unfinished research and current defense will be lost.')) return;
     profile.settings.mapId = $('map-select').value;
     profile.settings.challengeId = $('challenge-select').value;
     persist(); reset();
@@ -254,6 +268,7 @@ function updateUI() {
   $('gold').textContent = game.gold; $('lives').textContent = game.lives; $('wave').textContent = game.wave;
   $('max-lives').textContent = game.maxLives;
   $('map-name').textContent = game.map.name.toUpperCase();
+  $('battle').setAttribute('aria-label', `${game.map.name} battlefield. Select a tower, then click a build site. Use the numbered build site buttons below as a keyboard alternative.`);
   document.querySelector('.mission-tag>span').textContent = String(Object.keys(MAPS).indexOf(game.map.id) + 1).padStart(2, '0');
   document.querySelector('.mission-tag>div').innerHTML = `${game.map.name.toUpperCase()}<small>${game.challenge.name.toUpperCase()} / SIX WAVES</small>`;
   $('boss-status').hidden = !game.bossStatus;
@@ -308,6 +323,7 @@ function updateUI() {
     button.textContent = `${String(site.id + 1).padStart(2, '0')} · ${t ? `${TOWERS[t.type].name} L${t.level}` : 'Empty'}`;
     button.disabled = ended;
   }
+  const endScreenAppearing = ended && $('end-screen').hidden;
   $('end-screen').hidden = !ended;
   if (ended) {
     const won = game.phase === 'won';
@@ -315,7 +331,7 @@ function updateUI() {
     $('end-symbol').textContent = won ? '✦' : '◇';
     $('end-title').textContent = won ? 'The hollow holds.' : 'The light went out.';
     $('end-description').textContent = (won ? `${game.lives} integrity remains. ${game.kills} creatures turned back.` : `You held through ${game.wave} of 6 waves.`) + ` Banked ${runResearch} research.${earnedThisRun.length ? ` Achievements: ${earnedThisRun.map(a => a.name).join(', ')}.` : ''}`;
-    if (!$('settings-dialog').open && document.activeElement !== $('play-again')) $('play-again').focus({ preventScroll: true });
+    if (endScreenAppearing && !$('settings-dialog').open) $('play-again').focus({ preventScroll: true });
   }
 }
 function frame(now) {
@@ -337,7 +353,7 @@ function frame(now) {
     persist(); updateSettings();
     if (earnedThisRun.length) audio.play({ kind: 'achievement' });
   }
-  audio.setState(game.enemies.some(e => e.type === 'elder' && e.hp > 0) ? 'boss' : game.phase, paused);
+  audio.setState(game.phase === 'wave' && game.enemies.some(e => e.type === 'elder' && e.hp > 0) ? 'boss' : game.phase, paused);
   const signature = `${game.gold}/${game.lives}/${game.wave}/${game.phase}/${game.enemies.length}/${game.queue.length}/${game.bossStatus}`;
   if (signature !== lastSignature) { updateUI(); lastSignature = signature; }
   if (now > toastUntil && game.phase === 'wave') $('toast').textContent = paused ? 'Paused. Your next move can wait.' : 'Hold the route. Build and upgrade at any time.';

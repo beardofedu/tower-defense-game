@@ -4,6 +4,47 @@ import { ART_FILES } from '../src/artwork.js';
 import { ENEMIES, Game, pointOnPath, SITES, TOWERS } from '../src/game.js';
 import { Renderer } from '../src/render.js';
 
+test('map rebuild uses existing background dimensions after device pixel ratio changes', () => {
+  const previousWindow = globalThis.window;
+  try {
+    for (const [initialDpr, currentDpr] of [[1, 2], [2, 1]]) {
+      globalThis.window = { devicePixelRatio: currentDpr };
+      const operations = [];
+      const backgroundContext = {
+        clearRect(...args) { operations.push(['clear', ...args]); },
+        setTransform(...args) { operations.push(['transform', ...args]); },
+      };
+      const canvas = { width: 1000 * initialDpr, height: 680 * initialDpr };
+      const background = {
+        width: 1000 * initialDpr, height: 680 * initialDpr,
+        getContext() { return backgroundContext; },
+      };
+      const ctx = new Proxy({}, { get: () => () => {} });
+      const game = new Game();
+      game.sites = [];
+      const renderer = Object.assign(Object.create(Renderer.prototype), {
+        canvas, ctx, background, map: null,
+        createTerrain(context) {
+          assert.equal(context, backgroundContext);
+          operations.push(['terrain']);
+        },
+      });
+
+      renderer.render(game, null, null, null, 0, false);
+      assert.deepEqual(operations, [
+        ['clear', 0, 0, 1000, 680],
+        ['transform', initialDpr, 0, 0, initialDpr, 0, 0],
+        ['terrain'],
+      ]);
+      assert.deepEqual([canvas.width, canvas.height], [1000 * initialDpr, 680 * initialDpr]);
+      assert.deepEqual([background.width, background.height], [1000 * initialDpr, 680 * initialDpr]);
+    }
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  }
+});
+
 test('empty sites draw unnumbered foundations, hover feedback and placement previews', () => {
   const draws = [], labels = [], outlines = [];
   const context = new Proxy({
