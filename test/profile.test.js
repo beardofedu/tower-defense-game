@@ -2,12 +2,121 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Game } from '../src/game.js';
 import { MAPS } from '../src/maps.js';
-import { newProfile, loadProfile, saveProfile, validateProfile, recordRun, buyUpgrade, campaignBonuses, unlockedCosmetics } from '../src/profile.js';
+import { newProfile, loadProfile, saveProfile, validateProfile, recordRun, buyUpgrade, campaignBonuses, unlockedCosmetics, ProfileStore } from '../src/profile.js';
 
 function storage() {
   let raw = null;
   return { getItem: () => raw, setItem: (_, value) => { raw = value; } };
 }
+
+function locks() {
+  let queue = Promise.resolve();
+  return { request(_name, callback) {
+    const operation = queue.then(callback);
+    queue = operation.catch(() => {});
+    return operation;
+  } };
+}
+
+test('tab updates reconcile against the latest save, including simultaneous finished runs', async () => {
+  const memory = storage(), sharedLocks = locks();
+  const first = new ProfileStore(memory, sharedLocks, loadProfile(memory));
+  const second = new ProfileStore(memory, sharedLocks, loadProfile(memory));
+  const win = () => {
+    const game = new Game();
+    game.phase = 'won'; game.stats.wavesCleared = 6; game.stats.leaks = 1;
+    return current => recordRun(current, { ...game, progressRecorded: false });
+  };
+  await first.update(win());
+  await second.update(current => { current.settings.music = 0.1; });
+  let saved = loadProfile(memory);
+  assert.equal(saved.research, 10);
+  assert.equal(saved.stats.wins, 1);
+  assert.deepEqual(saved.achievements, ['victory']);
+  assert.equal(saved.settings.music, 0.1);
+  await Promise.all([first.update(win()), second.update(win())]);
+  saved = loadProfile(memory);
+  assert.equal(saved.research, 30);
+  assert.equal(saved.stats.wins, 3);
+  assert.deepEqual(saved.achievements, ['victory']);
+  assert.equal(saved.settings.music, 0.1);
+});
+
+test('failed writes retain operations for reconciliation without overwriting another tab', async () => {
+  const memory = storage(), sharedLocks = locks();
+  const setItem = memory.setItem;
+  let fail = true;
+  memory.setItem = (...args) => { if (fail) throw new Error('Quota exceeded'); setItem(...args); };
+  const first = new ProfileStore(memory, sharedLocks, newProfile());
+  const second = new ProfileStore(memory, sharedLocks, newProfile());
+  const result = await first.update(current => { current.settings.music = 0.1; });
+  assert.match(result.error.message, /Quota exceeded/);
+  assert.equal(first.profile.settings.music, 0.1);
+  fail = false;
+  await second.update(current => { current.research = 10; current.achievements.push('victory'); });
+  const retry = await first.update(() => {});
+  assert.equal(retry.error, undefined);
+  assert.equal(loadProfile(memory).research, 10);
+  assert.deepEqual(loadProfile(memory).achievements, ['victory']);
+  assert.equal(loadProfile(memory).settings.music, 0.1);
+});
+
+test('reconciliation reports a pending purchase invalidated by another tab', async () => {
+  const memory = storage(), sharedLocks = locks(), initial = newProfile();
+  initial.research = 3; saveProfile(memory, initial);
+  const setItem = memory.setItem;
+  let fail = true;
+  memory.setItem = (...args) => { if (fail) throw new Error('Quota exceeded'); setItem(...args); };
+  const first = new ProfileStore(memory, sharedLocks, loadProfile(memory));
+  const second = new ProfileStore(memory, sharedLocks, loadProfile(memory));
+  const purchase = current => current.upgrades.supplies === 0 && buyUpgrade(current, 'supplies');
+  assert.equal((await first.update(purchase)).result, true);
+  fail = false;
+  assert.equal((await second.update(purchase)).result, true);
+  assert.equal((await first.update(() => {})).conflict, true);
+  assert.equal(loadProfile(memory).upgrades.supplies, 1);
+  assert.equal(loadProfile(memory).research, 0);
+});
+
+test('an unsuccessful purchase while offline is not applied on a later retry', async () => {
+  const memory = storage(), sharedLocks = locks();
+  const setItem = memory.setItem;
+  let fail = true;
+  memory.setItem = (...args) => { if (fail) throw new Error('Quota exceeded'); setItem(...args); };
+  const store = new ProfileStore(memory, sharedLocks, newProfile());
+  assert.equal((await store.update(current => buyUpgrade(current, 'supplies'))).result, false);
+  fail = false;
+  const updated = newProfile(); updated.research = 10; saveProfile(memory, updated);
+  await store.update(() => {});
+  assert.equal(loadProfile(memory).upgrades.supplies, 0);
+  assert.equal(loadProfile(memory).research, 10);
+});
+
+test('missing coordination refuses writes and failed reset does not discard progress', async () => {
+  const memory = storage(), profile = newProfile();
+  profile.research = 10; saveProfile(memory, profile);
+  const store = new ProfileStore(memory, null, loadProfile(memory));
+  const changed = await store.update(current => { current.settings.music = 0; });
+  assert.match(changed.error.message, /coordinate/);
+  assert.equal(loadProfile(memory).settings.music, 0.35);
+  const reset = await store.reset();
+  assert.match(reset.error.message, /coordinate/);
+  assert.equal(store.profile.research, 10);
+  assert.equal(loadProfile(memory).research, 10);
+});
+
+test('retrying an unreadable save reconciles if another tab repaired it', async () => {
+  const memory = storage(), sharedLocks = locks();
+  memory.setItem('', '{bad json');
+  const store = new ProfileStore(memory, sharedLocks, newProfile(), false);
+  await store.update(current => { current.settings.effects = 0.2; });
+  const repaired = newProfile();
+  repaired.research = 10; repaired.achievements.push('victory');
+  saveProfile(memory, repaired);
+  assert.equal((await store.replace()).error, undefined);
+  assert.equal(loadProfile(memory).research, 10);
+  assert.equal(loadProfile(memory).settings.effects, 0.2);
+});
 
 test('mixer, effect selection and permanent unlocks survive a save/load round trip', () => {
   const memory = storage(), profile = newProfile();

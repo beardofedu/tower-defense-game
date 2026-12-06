@@ -60,7 +60,7 @@ To replace or add models:
 
 Models not listed, or that fail to load, use the original artwork with a gold or violet aura. The settings panel shows how many models in the selected set are installed. Missing models never block play.
 
-Settings, research, ranks, and achievements are stored locally in this browser. There is no account sync or active-run save. Storage failures display a warning rather than silently overwriting progress; settings provides retry-save and confirmed erase/reset actions.
+Settings, research, ranks, and achievements are stored locally in this browser. There is no account sync or active-run save. Saves are coordinated between tabs using the Web Locks API, which requires a supporting browser and secure context. If storage or coordination is unavailable, the game warns and keeps changes in memory; settings provides retry-save and confirmed erase/reset actions.
 
 ## Implementation
 

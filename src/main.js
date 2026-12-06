@@ -3,7 +3,7 @@ import { Renderer } from './render.js';
 import { loadArtwork, loadSkinArtwork, towerArtwork, SKIN_TOWERS } from './artwork.js';
 import { MAPS, CHALLENGES } from './maps.js';
 import { AudioMixer } from './audio.js';
-import { loadProfile, saveProfile, newProfile, campaignBonuses, recordRun, buyUpgrade, unlockedCosmetics, UPGRADES, ACHIEVEMENTS, EFFECT_STYLES, COSMETICS } from './profile.js';
+import { loadProfile, newProfile, ProfileStore, campaignBonuses, recordRun, buyUpgrade, unlockedCosmetics, UPGRADES, ACHIEVEMENTS, EFFECT_STYLES, COSMETICS } from './profile.js';
 
 const $ = id => document.getElementById(id);
 $('battle').setAttribute('aria-busy', 'true');
@@ -27,21 +27,30 @@ try {
   throw error;
 }
 let profile, storageEnabled = true;
+const storage = {
+  getItem(key) { return window.localStorage.getItem(key); },
+  setItem(key, value) { window.localStorage.setItem(key, value); },
+};
 function storageError(error) {
   console.error(error);
   $('save-warning').hidden = false;
   $('save-warning').textContent = `Progress could not be saved or loaded: ${error.message} Play can continue in memory. Use Settings to reset the save or retry saving.`;
   $('save-status').textContent = $('save-warning').textContent;
 }
-try { profile = loadProfile(window.localStorage); }
+try { profile = loadProfile(storage); }
 catch (error) { profile = newProfile(); storageEnabled = false; storageError(error); }
-function persist() {
-  if (!storageEnabled) return;
-  try {
-    saveProfile(window.localStorage, profile);
+const profileStore = new ProfileStore(storage, navigator.locks, profile, storageEnabled);
+async function changeProfile(change) {
+  const { result, error, conflict } = await profileStore.update(change);
+  profile = profileStore.profile;
+  if (error) storageError(error);
+  else {
     $('save-warning').hidden = true;
-    $('save-status').textContent = 'Progress and settings are saved in this browser.';
-  } catch (error) { storageError(error); }
+    $('save-status').textContent = conflict ? 'Saved, but a pending workshop purchase could not be applied because progress changed in another tab.' : 'Progress and settings are saved in this browser.';
+    if (conflict) toast('A pending workshop purchase could not be applied after another tab changed progress.');
+  }
+  applySettings(); updateSettings();
+  return result;
 }
 function gameOptions() {
   return { mapId: profile.settings.mapId, challengeId: profile.settings.challengeId, bonuses: campaignBonuses(profile) };
@@ -54,7 +63,7 @@ $('toast').textContent = 'Choose a defense. Claim a build site.';
 let selectedType = 'needle', selectedSite = null, hoverSite = null, paused = false, speed = 1, elapsed = 0, lastTime = 0, toastUntil = 0, lastSignature = '';
 const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
 let reducedMotion = motionPreference.matches;
-let pausedBeforeSettings = false, runResearch = 0, earnedThisRun = [];
+let pausedBeforeSettings = false, runResearch = 0, earnedThisRun = [], runGeneration = 0, pendingRun = Promise.resolve();
 if (reducedMotion) renderer.settings = { ...profile.settings, reducedEffects: true };
 motionPreference.addEventListener('change', event => {
   const matches = event.matches;
@@ -115,15 +124,17 @@ function togglePause() { if (game.phase === 'wave') { paused = !paused; updateUI
 $('pause').addEventListener('click', togglePause);
 $('speed').addEventListener('click', () => { speed = speed === 1 ? 2 : 1; updateUI(); });
 function reset() {
+  runGeneration++;
   game.reset(gameOptions()); selectedType = 'needle'; selectedSite = null; hoverSite = null; paused = false; speed = 1;
   runResearch = 0; earnedThisRun = []; elapsed = 0;
   lastTime = performance.now(); lastSignature = ''; toast('Fresh orders. Build your defense, then send the first wave.'); updateUI();
 }
-$('restart').addEventListener('click', () => {
+$('restart').addEventListener('click', async () => {
   if (game.wave > 0 && !['won', 'lost'].includes(game.phase) && !window.confirm('Restart this defense? Current progress will be lost.')) return;
+  await pendingRun;
   reset();
 });
-$('play-again').addEventListener('click', reset);
+$('play-again').addEventListener('click', async () => { await pendingRun; reset(); });
 document.addEventListener('keydown', event => {
   if ($('settings-dialog').open) return;
   if (event.ctrlKey || event.metaKey || event.altKey || /INPUT|TEXTAREA|SELECT/.test(event.target.tagName)) return;
@@ -147,7 +158,6 @@ function audioError(error) {
 function applySettings() {
   audio.applySettings(profile.settings);
   renderer.settings = { ...profile.settings, reducedEffects: reducedMotion || profile.settings.reducedEffects };
-  persist();
 }
 function updateSettings() {
   const settings = profile.settings;
@@ -176,11 +186,12 @@ function updateSettings() {
     const rank = profile.upgrades[id], cost = upgrade.cost + rank * 2;
     return `<div class="reward-row"><div><strong>${upgrade.name} / ${rank} of ${upgrade.max}</strong><p>${upgrade.description}</p></div><button class="small-button" data-upgrade="${id}" ${rank === upgrade.max || profile.research < cost ? 'disabled' : ''}>${rank === upgrade.max ? 'Max rank' : `Train / ${cost} research`}</button></div>`;
   }).join('');
-  for (const button of $('workshop-list').querySelectorAll('button')) button.addEventListener('click', () => {
-    if (buyUpgrade(profile, button.dataset.upgrade)) {
-      applySettings(); updateSettings(); toast('Workshop trained. Bonus applies to your next defense.');
+  for (const button of $('workshop-list').querySelectorAll('button')) button.addEventListener('click', async () => {
+    const id = button.dataset.upgrade, rank = profile.upgrades[id];
+    if (await changeProfile(current => current.upgrades[id] === rank && buyUpgrade(current, id))) {
+      toast('Workshop trained. Bonus applies to your next defense.');
       audio.play({ kind: 'upgrade' });
-    }
+    } else toast('Workshop progress changed or research is insufficient. Review the current ranks and costs.');
   });
   if (focusedUpgrade) {
     const buttons = [...$('workshop-list').querySelectorAll('button')];
@@ -220,11 +231,11 @@ function initSettings() {
   $('map-select').value = profile.settings.mapId; $('challenge-select').value = profile.settings.challengeId;
   campaignDescription();
   for (const id of ['map-select', 'challenge-select']) $(id).addEventListener('change', campaignDescription);
-  $('deploy').addEventListener('click', () => {
+  $('deploy').addEventListener('click', async () => {
     if ((game.wave > 0 || game.stats.built > 0) && !['won', 'lost'].includes(game.phase) && !window.confirm('Begin a new defense? Unfinished research and current defense will be lost.')) return;
-    profile.settings.mapId = $('map-select').value;
-    profile.settings.challengeId = $('challenge-select').value;
-    persist(); reset();
+    const mapId = $('map-select').value, challengeId = $('challenge-select').value;
+    await changeProfile(current => { current.settings.mapId = mapId; current.settings.challengeId = challengeId; });
+    reset();
   });
   $('settings-open').addEventListener('click', () => {
     pausedBeforeSettings = paused;
@@ -237,26 +248,43 @@ function initSettings() {
     lastTime = performance.now(); updateUI();
   });
   for (const [id, key] of [['music-volume', 'music'], ['effects-volume', 'effects']]) $(id).addEventListener('input', () => {
-    profile.settings[key] = Number($(id).value) / 100; applySettings();
+    const value = Number($(id).value) / 100;
+    changeProfile(current => { current.settings[key] = value; });
     $(key === 'music' ? 'music-value' : 'effects-value').textContent = `${$(id).value}%`;
   });
   for (const [id, key] of [['master-mute', 'mute'], ['music-mute', 'musicMute'], ['effects-mute', 'effectsMute'], ['reduced-effects', 'reducedEffects']]) $(id).addEventListener('change', () => {
-    profile.settings[key] = $(id).checked; applySettings();
+    const value = $(id).checked;
+    changeProfile(current => { current.settings[key] = value; });
   });
   for (const [id, key] of [['visual-style', 'visual'], ['tower-cosmetic', 'cosmetic']]) $(id).addEventListener('change', () => {
-    profile.settings[key] = $(id).value; applySettings(); updateSettings();
+    const value = $(id).value;
+    changeProfile(current => {
+      if (key !== 'cosmetic' || unlockedCosmetics(current).includes(value)) current.settings[key] = value;
+    });
   });
   const activate = () => audio.activate().catch(audioError);
   document.addEventListener('pointerdown', activate, { once: true });
   document.addEventListener('keydown', activate, { once: true });
   $('audio-enable').addEventListener('click', activate);
-  $('retry-save').addEventListener('click', () => {
-    if (!storageEnabled && !window.confirm('Replace the unreadable save with your current in-memory progress and settings?')) return;
-    storageEnabled = true; persist();
+  $('retry-save').addEventListener('click', async () => {
+    if (!profileStore.enabled) {
+      if (!window.confirm('Replace the unreadable save with your current in-memory progress and settings?')) return;
+      const { error, conflict } = await profileStore.replace();
+      if (error) storageError(error);
+      else {
+        profile = profileStore.profile; applySettings(); updateSettings();
+        $('save-warning').hidden = true;
+        $('save-status').textContent = conflict ? 'Saved, but a pending workshop purchase could not be applied because progress changed in another tab.' : 'Progress and settings are saved in this browser.';
+        if (conflict) toast('A pending workshop purchase could not be applied after another tab changed progress.');
+      }
+    } else await changeProfile(() => {});
   });
-  $('reset-progress').addEventListener('click', () => {
+  $('reset-progress').addEventListener('click', async () => {
     if (!window.confirm('Erase all workshop ranks, achievements and settings, and restart the defense?')) return;
-    profile = newProfile(); storageEnabled = true; applySettings();
+    const { error } = await profileStore.reset();
+    if (error) { storageError(error); return; }
+    profile = profileStore.profile; applySettings();
+    $('save-warning').hidden = true; $('save-status').textContent = 'Progress and settings are saved in this browser.';
     $('map-select').value = 'briar'; $('challenge-select').value = 'standard';
     campaignDescription(); updateSettings(); reset();
     pausedBeforeSettings = false; paused = true;
@@ -359,11 +387,18 @@ function frame(now) {
     if (event.kind === 'wave-clear') toast(`Wave ${game.wave} held. +${event.reward} salvage. Reinforce before the next wave.`);
   }
   if (['won', 'lost'].includes(game.phase) && !game.progressRecorded) {
-    const previousResearch = profile.research;
-    earnedThisRun = recordRun(profile, game);
-    runResearch = profile.research - previousResearch;
-    persist(); updateSettings();
-    if (earnedThisRun.length) audio.play({ kind: 'achievement' });
+    game.progressRecorded = true;
+    const generation = runGeneration;
+    const finished = { phase: game.phase, stats: { ...game.stats }, challenge: game.challenge, challengeId: game.challengeId, map: game.map };
+    pendingRun = changeProfile(current => {
+      const previousResearch = current.research;
+      const earned = recordRun(current, { ...finished, progressRecorded: false });
+      return { earned, research: current.research - previousResearch };
+    }).then(({ earned, research }) => {
+      if (generation !== runGeneration) return;
+      earnedThisRun = earned; runResearch = research; updateUI();
+      if (earned.length) audio.play({ kind: 'achievement' });
+    });
   }
   audio.setState(game.phase === 'wave' && game.enemies.some(e => e.type === 'elder' && e.hp > 0) ? 'boss' : game.phase, paused);
   const signature = `${game.gold}/${game.lives}/${game.wave}/${game.phase}/${game.enemies.length}/${game.queue.length}/${game.bossStatus}`;

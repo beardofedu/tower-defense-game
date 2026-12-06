@@ -72,6 +72,94 @@ export function saveProfile(storage, profile) {
   storage.setItem(STORAGE_KEY, JSON.stringify(validateProfile(profile)));
 }
 
+export class ProfileStore {
+  constructor(storage, locks, profile, enabled = true) {
+    this.storage = storage;
+    this.locks = locks;
+    this.profile = profile;
+    this.enabled = enabled;
+    this.pending = [];
+    this.queue = Promise.resolve();
+  }
+
+  update(change) {
+    const operation = this.queue.then(() => this.apply(change));
+    this.queue = operation.then(() => {}, () => {});
+    return operation;
+  }
+
+  async apply(change) {
+    let candidate, result, conflict = false;
+    try {
+      if (!this.enabled) throw new Error('The saved progress must be reset or replaced before saving.');
+      if (!this.locks?.request) throw new Error('This browser cannot safely coordinate saves between tabs.');
+      await this.locks.request(STORAGE_KEY, () => {
+        try { candidate = loadProfile(this.storage); }
+        catch (error) { this.enabled = false; throw error; }
+        for (const pending of this.pending) if (pending(candidate) === false) conflict = true;
+        result = change(candidate);
+        saveProfile(this.storage, candidate);
+      });
+      this.pending = [];
+      this.profile = candidate;
+      return { result, conflict };
+    } catch (error) {
+      if (!candidate) {
+        candidate = structuredClone(this.profile);
+        result = change(candidate);
+      }
+      if (result !== false) this.pending.push(change);
+      this.profile = candidate;
+      return { result, error };
+    }
+  }
+
+  replace() {
+    const operation = this.queue.then(async () => {
+      try {
+        if (!this.locks?.request) throw new Error('This browser cannot safely coordinate saves between tabs.');
+        let conflict = false;
+        await this.locks.request(STORAGE_KEY, () => {
+          const raw = this.storage.getItem(STORAGE_KEY);
+          let latest;
+          try { latest = raw === null ? newProfile() : validateProfile(JSON.parse(raw)); }
+          catch { latest = null; }
+          if (latest) {
+            for (const pending of this.pending) if (pending(latest) === false) conflict = true;
+          } else latest = this.profile;
+          saveProfile(this.storage, latest);
+          this.profile = latest;
+        });
+        this.pending = [];
+        this.enabled = true;
+        return { conflict };
+      } catch (error) {
+        return { error };
+      }
+    });
+    this.queue = operation.then(() => {}, () => {});
+    return operation;
+  }
+
+  reset() {
+    const operation = this.queue.then(async () => {
+      try {
+        if (!this.locks?.request) throw new Error('This browser cannot safely coordinate saves between tabs.');
+        const fresh = newProfile();
+        await this.locks.request(STORAGE_KEY, () => saveProfile(this.storage, fresh));
+        this.profile = fresh;
+        this.pending = [];
+        this.enabled = true;
+        return {};
+      } catch (error) {
+        return { error };
+      }
+    });
+    this.queue = operation.then(() => {}, () => {});
+    return operation;
+  }
+}
+
 export function unlockedCosmetics(profile) {
   return ['original', ...ACHIEVEMENTS.filter(a => a.cosmetic && profile.achievements.includes(a.id)).map(a => a.cosmetic)];
 }
