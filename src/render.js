@@ -24,13 +24,13 @@ function drawSprite(ctx, image, x, y, height, anchor = 0.5) {
   ctx.drawImage(image, x - width / 2, y - height * anchor, width, height);
 }
 
-function drawTower(ctx, tower, artwork) {
+function drawTower(ctx, tower, artwork, skinModels) {
   const color = TOWERS[tower.type].color;
   const height = (tower.type === 'cinder' ? 77 : 87) * (1 + (tower.level - 1) * 0.05);
   ctx.save();
   ctx.translate(tower.x, tower.y);
   ellipse(ctx, 3, 5, 28, 14, '#0b171b70');
-  drawSprite(ctx, towerArtwork(artwork, tower), 0, 0, height, 0.76);
+  drawSprite(ctx, towerArtwork(artwork, tower, skinModels), 0, 0, height, 0.76);
   if (tower.specialization) {
     const branchIndex = Object.keys(TOWERS[tower.type].specializations).indexOf(tower.specialization);
     ctx.fillStyle = '#17231ee8';
@@ -235,7 +235,7 @@ export class Renderer {
       }
       if (active && selectedType) {
         ctx.globalAlpha = 0.65;
-        drawTower(ctx, { ...site, type: selectedType, level: 1 }, this.artwork);
+        drawTower(ctx, { ...site, type: selectedType, level: 1 }, this.artwork, this.skinModels());
       }
       ctx.restore();
     }
@@ -266,7 +266,7 @@ export class Renderer {
           ctx.ellipse(entity.x, entity.y + 3, 33, 25, 0, 0, Math.PI * 2);
           ctx.stroke();
         }
-        drawTower(ctx, entity, this.artwork);
+        drawTower(ctx, entity, this.artwork, this.skinModels());
         this.drawCosmetic(ctx, entity, elapsed);
       } else this.drawEnemy(ctx, entity, elapsed);
     }
@@ -438,9 +438,13 @@ export class Renderer {
     ctx.restore();
   }
 
+  skinModels() {
+    return this.skins?.[this.settings?.cosmetic];
+  }
+
   drawCosmetic(ctx, tower, time) {
     const cosmetic = this.settings?.cosmetic;
-    if (!cosmetic || cosmetic === 'original') return;
+    if (!cosmetic || cosmetic === 'original' || this.skinModels()?.[tower.type]) return;
     ctx.save();
     ctx.strokeStyle = cosmetic === 'gilded' ? '#eac676' : '#b8a5ef';
     ctx.globalAlpha = 0.65;

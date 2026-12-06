@@ -44,7 +44,19 @@ Choose **Painterly elemental**, **Crisp tactical**, or **Arcane spectacle** atta
 
 Finished runs bank **1 research per cleared wave**, **4 extra for victory**, and any challenge/achievement rewards. Restarting or reloading an unfinished run does not bank its progress. Spend research on three capped workshop upgrades: supply caches (+15 starting salvage per rank), hearth masonry (+1 integrity per rank), and weapon calibration (+3% attack damage per rank). Each has three ranks and increasing research costs. Bonuses apply to the next defense; existing level-2 upgrades and permanent level-3 doctrine choices within a run are unchanged.
 
-Seven achievements track building towers, choosing doctrines, winning, defeating the Elder, perfect defenses, challenge wins, and victories on all maps. Rewards are granted once and include research, +10 starting salvage, +1 integrity, and selectable **Gilded signal**/**Astral aura** cosmetics. These cosmetics add vector insignia and auras to the existing models, not new generated tower sprites. New image-generated achievement models are deferred because image generation was unavailable during this implementation.
+Seven achievements track building towers, choosing doctrines, winning, defeating the Elder, perfect defenses, challenge wins, and victories on all maps. Rewards are granted once and include research, +10 starting salvage, +1 integrity, and two unlockable tower-model sets: **Gilded Vanguard** (Field specialist) and **Astral Sentinel** (Against the odds). Choose an unlocked set under Settings → Tower models.
+
+### Adding unlockable tower models
+
+Each set uses one image-generated model per tower, shown at every level and doctrine. Level pips and doctrine badges remain on top.
+
+1. Generate six transparent PNGs per set, matching the existing tower art (painterly woodland-frontier style, three-quarter view, base at the bottom, roughly 512 px tall).
+   - **Gilded Vanguard:** gold-forged metalwork, cream stone, crimson banners.
+   - **Astral Sentinel:** dark slate, violet crystals, starlight glow.
+2. Save each one as `assets/skins/<gilded|astral>/<needle|cinder|wisp|lichen|stormglass|beacon>.png`.
+3. List the installed towers in `assets/skins/manifest.json`, for example `{ "gilded": ["needle", "cinder"], "astral": [] }`.
+
+Models not listed, or that fail to load, use the original artwork with a gold or violet aura. The settings panel shows how many models in the selected set are installed. Missing models never block play.
 
 Settings, research, ranks, and achievements are stored locally in this browser. There is no account sync or active-run save. Storage failures display a warning rather than silently overwriting progress; settings provides retry-save and confirmed erase/reset actions.
 

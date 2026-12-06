@@ -1,6 +1,6 @@
 import { Game, TOWERS, ENEMIES, WAVES, upgradeCost, towerStats } from './game.js';
 import { Renderer } from './render.js';
-import { loadArtwork, towerArtwork } from './artwork.js';
+import { loadArtwork, loadSkinArtwork, towerArtwork, SKIN_TOWERS } from './artwork.js';
 import { MAPS, CHALLENGES } from './maps.js';
 import { AudioMixer } from './audio.js';
 import { loadProfile, saveProfile, newProfile, campaignBonuses, recordRun, buyUpgrade, unlockedCosmetics, UPGRADES, ACHIEVEMENTS, EFFECT_STYLES, COSMETICS } from './profile.js';
@@ -55,6 +55,11 @@ let selectedType = 'needle', selectedSite = null, hoverSite = null, paused = fal
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 let pausedBeforeSettings = false, runResearch = 0, earnedThisRun = [];
 if (reducedMotion) renderer.settings = { ...profile.settings, reducedEffects: true };
+let skins = {};
+loadSkinArtwork().then(loaded => {
+  skins = renderer.skins = loaded;
+  updateSettings(); updateUI();
+});
 const types = Object.keys(TOWERS);
 function toast(message) { $('toast').textContent = message; toastUntil = performance.now() + 4000; }
 function choose(type) {
@@ -154,7 +159,10 @@ function updateSettings() {
   }[settings.visual];
   $('tower-cosmetic').replaceChildren(...unlockedCosmetics(profile).map(id => new Option(COSMETICS[id].name, id)));
   $('tower-cosmetic').value = settings.cosmetic;
-  $('cosmetic-description').textContent = COSMETICS[settings.cosmetic].description;
+  const installed = Object.keys(skins[settings.cosmetic] || {}).length;
+  $('cosmetic-description').textContent = settings.cosmetic === 'original' ? COSMETICS.original.description
+    : installed === SKIN_TOWERS.length ? COSMETICS[settings.cosmetic].description
+      : `${COSMETICS[settings.cosmetic].description} ${installed} of ${SKIN_TOWERS.length} models installed; the rest show the original model with an aura.`;
   $('research-balance').textContent = ` / ${profile.research} research`;
   $('workshop-list').innerHTML = Object.entries(UPGRADES).map(([id, upgrade]) => {
     const rank = profile.upgrades[id], cost = upgrade.cost + rank * 2;
@@ -273,7 +281,7 @@ function updateUI() {
       : specialization
         ? `<p class="specialization-selected">${specialization.name} · ${specialization.description}</p>`
         : '';
-    $('selection').innerHTML = `<div class="selection-current"><img class="selection-portrait" src="${towerArtwork(artwork, tower).src}" alt=""><div><p class="selection-heading">${config.name.toUpperCase()} · SITE ${String(tower.siteId + 1).padStart(2, '0')} · LV ${tower.level}${specialization ? ` · ${specialization.name.toUpperCase()}` : ''}</p><div class="selection-stats">${statsMarkup}</div></div></div>${specializationMarkup}<div class="selection-actions">${tower.level === 1 ? `<button class="small-button" id="upgrade" ${ended || game.gold < upgradeCost(tower) ? 'disabled' : ''}>Upgrade · ◆ ${upgradeCost(tower)}</button>` : ''}<button class="small-button sell-button" id="sell" ${ended ? 'disabled' : ''}>Reclaim · ◆ ${Math.floor(tower.spent * .7)}</button></div>`;
+    $('selection').innerHTML = `<div class="selection-current"><img class="selection-portrait" src="${towerArtwork(artwork, tower, skins[profile.settings.cosmetic]).src}" alt=""><div><p class="selection-heading">${config.name.toUpperCase()} · SITE ${String(tower.siteId + 1).padStart(2, '0')} · LV ${tower.level}${specialization ? ` · ${specialization.name.toUpperCase()}` : ''}</p><div class="selection-stats">${statsMarkup}</div></div></div>${specializationMarkup}<div class="selection-actions">${tower.level === 1 ? `<button class="small-button" id="upgrade" ${ended || game.gold < upgradeCost(tower) ? 'disabled' : ''}>Upgrade · ◆ ${upgradeCost(tower)}</button>` : ''}<button class="small-button sell-button" id="sell" ${ended ? 'disabled' : ''}>Reclaim · ◆ ${Math.floor(tower.spent * .7)}</button></div>`;
     $('upgrade')?.addEventListener('click', () => { if (game.upgrade(tower.siteId)) toast(`${config.name} upgraded to level ${tower.level}. Choose a final doctrine.`); updateUI(); });
     $('sell').addEventListener('click', () => { game.sell(tower.siteId); selectedSite = null; toast('Tower reclaimed. Site available.'); updateUI(); });
     for (const button of document.querySelectorAll('.specialization-option')) {

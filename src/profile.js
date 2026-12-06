@@ -4,8 +4,8 @@ const STORAGE_KEY = 'emberwatch-profile-v1';
 export const EFFECT_STYLES = { painterly: 'Painterly elemental', tactical: 'Crisp tactical', arcane: 'Arcane spectacle' };
 export const COSMETICS = {
   original: { name: 'Original models', description: 'The original generated tower artwork.' },
-  gilded: { name: 'Gilded signal', description: 'Golden insignia and signal rings over the original models.' },
-  astral: { name: 'Astral aura', description: 'Orbiting stars and a violet aura over the original models.' },
+  gilded: { name: 'Gilded Vanguard models', description: 'Gold-forged, banner-crowned tower models.' },
+  astral: { name: 'Astral Sentinel models', description: 'Starlit, violet-crystal tower models.' },
 };
 export const UPGRADES = {
   supplies: { name: 'Supply caches', description: '+15 starting salvage per rank.', max: 3, cost: 3 },
@@ -14,11 +14,11 @@ export const UPGRADES = {
 };
 export const ACHIEVEMENTS = [
   { id: 'builder', name: 'Foundations', description: 'Build 10 towers across your defenses.', reward: '2 research', research: 2, check: p => p.stats.built >= 10 },
-  { id: 'doctrine', name: 'Field specialist', description: 'Choose 6 final tower doctrines.', reward: 'Gilded signal cosmetic', cosmetic: 'gilded', check: p => p.stats.doctrines >= 6 },
+  { id: 'doctrine', name: 'Field specialist', description: 'Choose 6 final tower doctrines.', reward: 'Gilded Vanguard tower models', cosmetic: 'gilded', check: p => p.stats.doctrines >= 6 },
   { id: 'victory', name: 'Keep the light', description: 'Win a defense.', reward: '+10 starting salvage', check: p => p.stats.wins >= 1 },
   { id: 'elder', name: 'Rootbreaker', description: 'Defeat the Hollow Elder.', reward: '+1 starting integrity', check: p => p.stats.bossKills >= 1 },
   { id: 'perfect', name: 'Unbroken', description: 'Win without a single creature escaping.', reward: '4 research', research: 4, check: p => p.stats.perfectWins >= 1 },
-  { id: 'challenge', name: 'Against the odds', description: 'Win either challenge modifier.', reward: 'Astral aura cosmetic', cosmetic: 'astral', check: p => p.stats.challengeWins >= 1 },
+  { id: 'challenge', name: 'Against the odds', description: 'Win either challenge modifier.', reward: 'Astral Sentinel tower models', cosmetic: 'astral', check: p => p.stats.challengeWins >= 1 },
   { id: 'explorer', name: 'Frontier keeper', description: 'Win on all three maps.', reward: '6 research', research: 6, check: p => Object.keys(MAPS).every(id => p.mapsWon.includes(id)) },
 ];
 
