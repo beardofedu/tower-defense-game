@@ -46,9 +46,11 @@ Finished runs bank **1 research per cleared wave**, **4 extra for victory**, and
 
 Seven achievements track building towers, choosing doctrines, winning, defeating the Elder, perfect defenses, challenge wins, and victories on all maps. Rewards are granted once and include research, +10 starting salvage, +1 integrity, and two unlockable tower-model sets: **Gilded Vanguard** (Field specialist) and **Astral Sentinel** (Against the odds). Choose an unlocked set under Settings → Tower models.
 
-### Adding unlockable tower models
+### Unlockable tower models
 
-Each set uses one image-generated model per tower, shown at every level and doctrine. Level pips and doctrine badges remain on top.
+Both sets ship with all six image-generated models in `assets/skins/`. Each set uses one model per tower, shown at every level and doctrine. Level pips and doctrine badges remain on top.
+
+To replace or add models:
 
 1. Generate six transparent PNGs per set, matching the existing tower art (painterly woodland-frontier style, three-quarter view, base at the bottom, roughly 512 px tall).
    - **Gilded Vanguard:** gold-forged metalwork, cream stone, crimson banners.
@@ -66,7 +68,7 @@ Vanilla JavaScript modules, HTML, and CSS; no runtime dependencies. The determin
 
 ### Artwork
 
-The original forest background, all six illustrated defense towers and their three upgrade tiers, both level-3 doctrine sprites per tower, fortified hearth, trail texture, and eight creature sprites in `assets/` were created with Copilot image generation for this game. Sprite sheets were separated, trimmed, and exported as transparent PNGs; the background is a compressed WebP. No existing game/franchise or third-party game assets are used. The runtime needs no image-generation service or API key.
+The original forest background, all six illustrated defense towers and their three upgrade tiers, both level-3 doctrine sprites per tower, the Gilded Vanguard and Astral Sentinel tower models, fortified hearth, trail texture, and eight creature sprites in `assets/` were created with Copilot image generation for this game. Sprite sheets were separated, trimmed, and exported as transparent PNGs; the background is a compressed WebP. No existing game/franchise or third-party game assets are used. The runtime needs no image-generation service or API key.
 
 Each road follows its simulation's exact curve and is filled with an image-generated, seamlessly tiled trail texture (`assets/trail.webp`) with a feathered edge, composited over the generated terrain. The additional maps reuse that terrain with distinct color treatments, road layouts, and build sites; they do not include newly generated backgrounds. Empty build sites use an image-generated rooted stone foundation (`assets/foundation.png`) with moss, autumn leaves, and cyan inlays. Hover highlights, range rings, health bars, projectiles, and hit feedback stay vector-sharp. Assets are decoded before play begins; a visible error and reload action appear if artwork cannot load. Tower selection cards show the base design; level-2 doctrine choices preview their generated level-3 sprite, which is also used on the battlefield and selected-tower details.
 
