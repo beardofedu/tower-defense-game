@@ -1,27 +1,8 @@
-export const WIDTH = 1000;
-export const HEIGHT = 680;
-export const PATH = [
-  [-35, 155], [125, 155], [205, 215], [205, 365], [300, 435],
-  [440, 435], [515, 360], [515, 210], [605, 150], [735, 150],
-  [805, 220], [805, 415], [715, 500], [560, 500], [495, 570], [495, 625],
-];
-// Share the sampled curve with the renderer so creatures stay on the visible road.
-export const ROUTE = [PATH[0]];
-let curveStart = PATH[0];
-for (let i = 1; i < PATH.length - 1; i++) {
-  const control = PATH[i], next = PATH[i + 1], end = [(control[0] + next[0]) / 2, (control[1] + next[1]) / 2];
-  for (let step = 1; step <= 20; step++) {
-    const t = step / 20, u = 1 - t;
-    ROUTE.push([u * u * curveStart[0] + 2 * u * t * control[0] + t * t * end[0], u * u * curveStart[1] + 2 * u * t * control[1] + t * t * end[1]]);
-  }
-  curveStart = end;
-}
-ROUTE.push(PATH.at(-1));
-export const SITES = [
-  [130, 270], [295, 270], [320, 355], [405, 520], [425, 325],
-  [610, 265], [690, 350], [700, 235], [890, 320], [870, 485],
-  [650, 580], [405, 610],
-].map(([x, y], id) => ({ id, x, y }));
+import { MAPS, CHALLENGES, pointOnMap } from './maps.js';
+export { WIDTH, HEIGHT } from './maps.js';
+export const PATH = MAPS.briar.path;
+export const ROUTE = MAPS.briar.route;
+export const SITES = MAPS.briar.sites;
 export const TOWERS = {
   needle: { name: 'Needle', role: 'PRECISION · SINGLE TARGET', cost: 70, range: 160, damage: 19, interval: 0.65, targetsAir: true, color: '#91d6d1', description: 'A quick-firing rail sentry. Reliable damage with generous reach.', specializations: {
     deadeye: { name: 'Deadeye', description: 'Long range and heavy hits, at a slower firing pace.', artwork: 'needleDeadeye', damageMultiplier: 1.55, rangeMultiplier: 1.25, intervalMultiplier: 1.28 },
@@ -68,18 +49,9 @@ export const WAVES = [
   { name: 'A restless forest', enemies: [...pack('rustback', 3), ...pack('husk', 3), ...pack('skitter', 10), 'mender', ...pack('glider', 3)], gap: 0.6 },
   { name: 'The hollow awakens', enemies: [...pack('bulwark', 2), ...pack('skitter', 6), 'mender', 'elder', ...pack('husk', 3), ...pack('glider', 4), ...pack('bramble', 6), 'bulwark'], gap: 0.65 },
 ];
-const segments = ROUTE.slice(1).map((point, i) => Math.hypot(point[0] - ROUTE[i][0], point[1] - ROUTE[i][1]));
-export const PATH_LENGTH = segments.reduce((a, b) => a + b, 0);
+export const PATH_LENGTH = MAPS.briar.length;
 export function pointOnPath(distance) {
-  let remaining = Math.max(0, distance);
-  for (let i = 0; i < segments.length; i++) {
-    if (remaining <= segments[i]) {
-      const ratio = remaining / segments[i];
-      return { x: ROUTE[i][0] + (ROUTE[i + 1][0] - ROUTE[i][0]) * ratio, y: ROUTE[i][1] + (ROUTE[i + 1][1] - ROUTE[i][1]) * ratio };
-    }
-    remaining -= segments[i];
-  }
-  return { x: PATH.at(-1)[0], y: PATH.at(-1)[1] };
+  return pointOnMap(MAPS.briar, distance);
 }
 export const upgradeCost = tower => Math.round(TOWERS[tower.type].cost * (0.7 + tower.level * 0.35));
 export const towerStats = tower => {
@@ -89,7 +61,7 @@ export const towerStats = tower => {
   return {
     ...base,
     ...specialization,
-    damage: base.damage * (1 + tier * 0.65) * (specialization.damageMultiplier || 1) * (1 + (tower.supportDamageBoost || 0)),
+    damage: base.damage * (1 + tier * 0.65) * (specialization.damageMultiplier || 1) * (1 + (tower.supportDamageBoost || 0)) * (1 + (tower.permanentDamage || 0)),
     range: (base.range + tier * 15) * (specialization.rangeMultiplier || 1),
     interval: base.interval ? base.interval / (1 + tier * 0.12) / (1 + (tower.supportBoost || 0)) * (specialization.intervalMultiplier || 1) : 0,
     splash: specialization.splash ?? (base.splash || 0) * (specialization.splashMultiplier || 1),
@@ -104,18 +76,50 @@ export const towerStats = tower => {
   };
 };
 export class Game {
-  constructor() { this.reset(); }
-  reset() {
-    this.gold = 240; this.lives = 20; this.wave = 0; this.phase = 'build';
+  constructor(options = {}) { this.reset(options); }
+  reset(options = this.options || {}) {
+    if (options.mapId && !Object.hasOwn(MAPS, options.mapId)) throw new Error('Unknown battlefield.');
+    if (options.challengeId && !Object.hasOwn(CHALLENGES, options.challengeId)) throw new Error('Unknown challenge.');
+    this.options = { ...options };
+    this.map = MAPS[options.mapId || 'briar'];
+    this.sites = this.map.sites;
+    this.challengeId = options.challengeId || 'standard';
+    this.challenge = CHALLENGES[this.challengeId];
+    this.bonuses = {
+      gold: Math.min(55, Math.max(0, options.bonuses?.gold || 0)),
+      lives: Math.min(5, Math.max(0, options.bonuses?.lives || 0)),
+      damage: Math.min(0.09, Math.max(0, options.bonuses?.damage || 0)),
+    };
+    this.gold = Math.floor((240 + this.bonuses.gold) * this.challenge.goldMultiplier);
+    this.maxLives = 20 + this.bonuses.lives;
+    this.lives = this.maxLives; this.wave = 0; this.phase = 'build';
     this.towers = []; this.enemies = []; this.projectiles = []; this.effects = [];
     this.queue = []; this.spawnTimer = 0; this.time = 0; this.kills = 0; this.nextId = 0;
+    this.events = []; this.bossStatus = '';
+    this.stats = { built: 0, upgrades: 0, doctrines: 0, bossKills: 0, wavesCleared: 0, leaks: 0, towerTypes: [] };
+    this.progressRecorded = false;
+  }
+  emit(kind, detail = {}) {
+    if (this.events.length >= 256) this.events.shift();
+    this.events.push({ kind, ...detail });
+  }
+  drainEvents() { return this.events.splice(0); }
+  addEffect(effect) {
+    if (this.effects.length >= 256) this.effects.shift();
+    this.effects.push(effect);
+  }
+  pointOnPath(distance) {
+    return pointOnMap(this.map, distance);
   }
   build(type, siteId) {
-    const config = TOWERS[type], site = SITES.find(s => s.id === siteId);
+    const config = TOWERS[type], site = this.sites.find(s => s.id === siteId);
     if (!config || !site || this.towers.some(t => t.siteId === siteId) || this.phase === 'won' || this.phase === 'lost') return false;
     if (this.gold < config.cost) return false;
     this.gold -= config.cost;
-    this.towers.push({ type, siteId, x: site.x, y: site.y, level: 1, cooldown: 0, spent: config.cost, flash: 0, supportBoost: 0, supportDamageBoost: 0 });
+    this.towers.push({ type, siteId, x: site.x, y: site.y, level: 1, cooldown: 0, spent: config.cost, flash: 0, supportBoost: 0, supportDamageBoost: 0, permanentDamage: this.bonuses.damage });
+    this.stats.built++;
+    if (!this.stats.towerTypes.includes(type)) this.stats.towerTypes.push(type);
+    this.emit('build', { type });
     return true;
   }
   upgrade(siteId, specialization) {
@@ -128,8 +132,11 @@ export class Game {
       if (!branch) return false;
       tower.specialization = specialization;
       tower.specializationArtwork = branch.artwork;
+      this.stats.doctrines++;
     } else if (specialization) return false;
     this.gold -= cost; tower.spent += cost; tower.level++;
+    this.stats.upgrades++;
+    this.emit('upgrade', { type: tower.type });
     return true;
   }
   sell(siteId) {
@@ -137,22 +144,29 @@ export class Game {
     if (!tower || ['won', 'lost'].includes(this.phase)) return false;
     this.gold += Math.floor(tower.spent * 0.7);
     this.towers = this.towers.filter(t => t !== tower);
+    this.emit('sell');
     return true;
   }
   startWave() {
     if (this.phase !== 'build' || this.wave >= WAVES.length) return false;
     this.queue = [...WAVES[this.wave].enemies]; this.wave++; this.spawnTimer = 0; this.phase = 'wave';
+    this.emit('wave-start');
     return true;
   }
   spawnEnemy(type, distance = 0) {
     const config = ENEMIES[type], waveScale = 1 + (this.wave - 1) * 0.12;
     const enemy = {
       id: this.nextId++, type, hp: config.hp * waveScale, maxHp: config.hp * waveScale,
-      distance, ...pointOnPath(distance), slowTimer: 0, flash: 0, waveScale,
+      distance, ...this.pointOnPath(distance), slowTimer: 0, flash: 0, waveScale,
       flying: Boolean(config.flying), shieldHp: config.shield || 0, shieldMax: config.shield || 0,
       shieldRegenTimer: 0, healTimer: 0,
+      bossPhase: 0, bossTimer: 0, bossSummoned: false,
     };
     this.enemies.push(enemy);
+    if (type === 'elder') {
+      this.bossStatus = 'Hollow Elder: at 65% health, summons skitters after a 2-second warning. At 30%, moves 40% faster.';
+      this.emit('boss-warning');
+    }
     return enemy;
   }
   hit(enemy, damage, color, showFlash = true) {
@@ -164,13 +178,20 @@ export class Game {
       const absorbed = Math.min(enemy.shieldHp, remaining);
       enemy.shieldHp -= absorbed;
       remaining -= absorbed;
+      if (enemy.shieldHp === 0) this.emit('shield-break');
     }
     if (remaining > 0) enemy.hp -= remaining * (1 - (config.armor || 0));
     if (showFlash) enemy.flash = 0.1;
     if (enemy.hp <= 0) {
       enemy.killed = true;
-      this.gold += config.reward; this.kills++;
-      this.effects.push({ x: enemy.x, y: enemy.y, life: 0.5, maxLife: 0.5, radius: 23, color, kind: 'burst' });
+      this.gold += Math.floor(config.reward * this.challenge.goldMultiplier); this.kills++;
+      this.emit('kill', { type: enemy.type });
+      if (enemy.type === 'elder') {
+        this.stats.bossKills++;
+        this.bossStatus = 'The Hollow Elder has fallen.';
+        this.emit('boss-defeated');
+      }
+      this.addEffect({ x: enemy.x, y: enemy.y, life: 0.5, maxLife: 0.5, radius: 23, color, kind: 'burst' });
       if (config.splitsInto) {
         const offsets = config.splitCount === 2 ? [-5, 5] : Array.from({ length: config.splitCount }, (_, index) => (index - (config.splitCount - 1) / 2) * 6);
         for (const offset of offsets) {
@@ -205,14 +226,19 @@ export class Game {
     }
     for (const enemy of this.enemies) {
       if (enemy.hp <= 0) continue;
-      enemy.distance += ENEMIES[enemy.type].speed * (enemy.slowTimer > 0 ? (enemy.slowFactor || TOWERS.wisp.slow) : 1) * dt;
+      if (enemy.type === 'elder') this.updateBoss(enemy, dt);
+      enemy.distance += ENEMIES[enemy.type].speed * this.challenge.speedMultiplier * (enemy.bossPhase === 2 ? 1.4 : 1) * (enemy.slowTimer > 0 ? (enemy.slowFactor || TOWERS.wisp.slow) : 1) * dt;
       enemy.slowTimer = Math.max(0, enemy.slowTimer - dt); enemy.flash = Math.max(0, enemy.flash - dt);
       if (enemy.shieldHp < enemy.shieldMax) {
         if (enemy.shieldRegenTimer > 0) enemy.shieldRegenTimer = Math.max(0, enemy.shieldRegenTimer - dt);
         else enemy.shieldHp = Math.min(enemy.shieldMax, enemy.shieldHp + ENEMIES[enemy.type].shieldRegen * dt);
       }
-      Object.assign(enemy, pointOnPath(enemy.distance));
-      if (enemy.distance >= PATH_LENGTH) { enemy.escaped = true; enemy.hp = 0; this.lives--; }
+      Object.assign(enemy, this.pointOnPath(enemy.distance));
+      if (enemy.distance >= this.map.length) {
+        enemy.escaped = true; enemy.hp = 0; this.lives--; this.stats.leaks++;
+        this.emit('leak');
+        if (enemy.type === 'elder') this.bossStatus = 'The Hollow Elder breached the hearth.';
+      }
       const healer = ENEMIES[enemy.type].healer;
       if (healer && enemy.hp > 0) {
         enemy.healTimer -= dt;
@@ -223,7 +249,7 @@ export class Game {
           if (target) {
             target.hp = Math.min(target.maxHp, target.hp + healer.amount);
             enemy.healTimer = healer.interval;
-            this.effects.push({ x: target.x, y: target.y, life: 0.35, maxLife: 0.35, radius: 18, color: '#a8d27d', kind: 'heal' });
+            this.addEffect({ x: target.x, y: target.y, life: 0.35, maxLife: 0.35, radius: 18, color: '#a8d27d', kind: 'heal' });
           } else enemy.healTimer = 0.3;
         }
       }
@@ -231,17 +257,28 @@ export class Game {
     if (this.lives <= 0) {
       this.lives = 0; this.phase = 'lost';
       for (const tower of this.towers) tower.flash = 0;
+      this.emit('defeat');
       return;
     }
     for (const tower of this.towers) {
       tower.cooldown -= dt; tower.flash = Math.max(0, tower.flash - dt * 5);
       const stats = towerStats(tower);
-      if (tower.type === 'beacon') continue;
+      if (tower.type === 'beacon') {
+        if (tower.cooldown <= 0 && this.towers.some(other => other !== tower && other.supportBoost > 0 && Math.hypot(other.x - tower.x, other.y - tower.y) <= stats.supportRadius)) {
+          this.emit('attack', { type: tower.type }); tower.cooldown = 2;
+        }
+        continue;
+      }
       if (tower.type === 'lichen') {
+        let active = false;
         for (const enemy of this.enemies) {
           if (enemy.hp > 0 && !enemy.flying && Math.hypot(enemy.x - tower.x, enemy.y - tower.y) <= stats.zoneRadius) {
             this.hit(enemy, stats.damage * dt, stats.color, false);
+            active = true;
           }
+        }
+        if (active && tower.cooldown <= 0) {
+          this.emit('attack', { type: tower.type }); tower.cooldown = 1.5;
         }
         continue;
       }
@@ -249,19 +286,26 @@ export class Game {
       if (!target) continue;
       if (tower.cooldown > 0) continue;
       tower.cooldown = stats.interval; tower.flash = 1;
+      this.emit('attack', { type: tower.type });
+      const height = (tower.type === 'cinder' ? 77 : 87) * (1 + (tower.level - 1) * 0.05);
+      const muzzleY = tower.y - height * (tower.type === 'needle' ? 0.72 : tower.type === 'cinder' ? 0.55 : 0.4);
       this.projectiles.push({
-        x: tower.x, y: tower.y - 12, target, type: tower.type, damage: stats.damage,
+        x: tower.x, y: muzzleY, target, type: tower.type, damage: stats.damage,
+        originX: tower.x, originY: muzzleY, age: 0, specialization: tower.specialization,
+        travelDistance: Math.hypot(target.x - tower.x, target.y - muzzleY),
         color: stats.color, speed: tower.type === 'cinder' ? 280 : 620, splash: stats.splash,
         slowDuration: stats.slowDuration, slow: stats.slow, chain: stats.chain, chainRange: stats.chainRange,
       });
     }
     for (const p of this.projectiles) {
+      p.age = (p.age || 0) + dt;
       const dx = p.target.x - p.x, dy = p.target.y - p.y, distance = Math.hypot(dx, dy);
       if (distance <= p.speed * dt) {
         p.done = true;
         const radius = p.type === 'cinder' || p.type === 'wisp' ? p.splash : 0;
         if (p.type === 'stormglass') {
           let previous = p.target;
+          this.addEffect({ x: p.originX ?? p.x, y: p.originY ?? p.y, targetX: previous.x, targetY: previous.y, life: 0.18, maxLife: 0.18, radius: 0, color: p.color, kind: 'strike', towerType: p.type });
           const chained = new Set([previous]);
           if (!previous.escaped) this.hit(previous, p.damage, p.color);
           for (let jump = 0; jump < p.chain; jump++) {
@@ -270,7 +314,7 @@ export class Game {
               .sort((a, b) => Math.hypot(a.x - previous.x, a.y - previous.y) - Math.hypot(b.x - previous.x, b.y - previous.y))[0];
             if (!next) break;
             this.hit(next, p.damage * 0.62, p.color);
-            this.effects.push({ x: previous.x, y: previous.y, targetX: next.x, targetY: next.y, life: 0.18, maxLife: 0.18, radius: 0, color: p.color, kind: 'chain' });
+            this.addEffect({ x: previous.x, y: previous.y, targetX: next.x, targetY: next.y, life: 0.18, maxLife: 0.18, radius: 0, color: p.color, kind: 'chain', towerType: p.type, specialization: p.specialization });
             chained.add(next);
             previous = next;
           }
@@ -282,16 +326,43 @@ export class Game {
             }
           }
         } else if (!p.target.escaped) this.hit(p.target, p.damage, p.color);
-        this.effects.push({ x: p.target.x, y: p.target.y, life: 0.35, maxLife: 0.35, radius: radius || 13, color: p.color, kind: 'ring' });
+        this.emit('impact', { type: p.type });
+        this.addEffect({ x: p.target.x, y: p.target.y, life: 0.55, maxLife: 0.55, radius: radius || 13, color: p.color, kind: 'ring', towerType: p.type, specialization: p.specialization });
       } else { p.x += dx / distance * p.speed * dt; p.y += dy / distance * p.speed * dt; }
     }
     this.enemies = this.enemies.filter(e => e.hp > 0);
     this.projectiles = this.projectiles.filter(p => !p.done);
     this.effects = this.effects.filter(e => (e.life -= dt) > 0);
     if (!this.queue.length && !this.enemies.length) {
-      this.gold += 45 + this.wave * 10; this.projectiles = []; this.effects = [];
+      const reward = Math.floor((45 + this.wave * 10) * this.challenge.goldMultiplier);
+      this.gold += reward; this.projectiles = []; this.effects = [];
+      this.stats.wavesCleared++;
       for (const tower of this.towers) tower.flash = 0;
       this.phase = this.wave === WAVES.length ? 'won' : 'build';
+      this.emit(this.phase === 'won' ? 'victory' : 'wave-clear', { reward });
+    }
+  }
+  updateBoss(enemy, dt) {
+    const ratio = enemy.hp / enemy.maxHp;
+    if (enemy.bossPhase === 0 && ratio <= 0.65) {
+      enemy.bossPhase = 1; enemy.bossTimer = 2;
+      this.bossStatus = 'ROOTCALL: reinforcements in 2 seconds. Focus the Elder!';
+      this.emit('boss-warning');
+      this.addEffect({ x: enemy.x, y: enemy.y, life: 2, maxLife: 2, radius: 85, color: '#e6b878', kind: 'warning' });
+    }
+    if (enemy.bossPhase >= 1 && !enemy.bossSummoned) {
+      enemy.bossTimer = Math.max(0, enemy.bossTimer - dt);
+      if (enemy.bossTimer === 0) {
+        enemy.bossSummoned = true;
+        for (const offset of [-18, -9, 0]) this.spawnEnemy('skitter', Math.max(0, enemy.distance + offset));
+        this.bossStatus = `ROOTCALL: three skitters join the attack.${enemy.bossPhase === 2 ? ' LAST MARCH: the Elder still moves 40% faster.' : ''}`;
+        this.emit('boss-summon');
+      }
+    }
+    if (enemy.bossPhase < 2 && ratio <= 0.3) {
+      enemy.bossPhase = 2;
+      this.bossStatus = 'LAST MARCH: the Elder moves 40% faster. Stop it before the hearth!';
+      this.emit('boss-warning');
     }
   }
 }

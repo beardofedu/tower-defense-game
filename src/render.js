@@ -1,5 +1,6 @@
-import { WIDTH, HEIGHT, ROUTE, SITES, TOWERS, ENEMIES, towerStats, pointOnPath } from './game.js';
+import { WIDTH, HEIGHT, ROUTE, TOWERS, ENEMIES, towerStats, pointOnPath } from './game.js';
 import { towerArtwork } from './artwork.js';
+import { MAPS, pointOnMap } from './maps.js';
 
 function randomSource(seed) {
   return () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
@@ -12,10 +13,10 @@ function ellipse(ctx, x, y, rx, ry, fill) {
   ctx.fill();
 }
 
-function route(ctx) {
+function route(ctx, points = ROUTE) {
   ctx.beginPath();
-  ctx.moveTo(...ROUTE[0]);
-  for (const point of ROUTE.slice(1)) ctx.lineTo(...point);
+  ctx.moveTo(...points[0]);
+  for (const point of points.slice(1)) ctx.lineTo(...point);
 }
 
 function drawSprite(ctx, image, x, y, height, anchor = 0.5) {
@@ -62,9 +63,11 @@ function drawTower(ctx, tower, artwork) {
 }
 
 export class Renderer {
-  constructor(canvas, artwork) {
+  constructor(canvas, artwork, settings = {}) {
     this.canvas = canvas;
     this.artwork = artwork;
+    this.settings = settings;
+    this.map = MAPS.briar;
     this.ctx = canvas.getContext('2d');
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = WIDTH * dpr;
@@ -81,9 +84,10 @@ export class Renderer {
   }
 
   createTerrain(ctx) {
+    const points = this.map.route;
     const rand = randomSource(7193);
     ctx.drawImage(this.artwork.terrain, 0, 0, WIDTH, HEIGHT);
-    ctx.fillStyle = '#12251b16';
+    ctx.fillStyle = this.map.tint;
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
@@ -91,7 +95,7 @@ export class Renderer {
     for (const [width, color] of [[66, '#1f1a0e1c'], [58, '#2d26152e']]) {
       ctx.lineWidth = width;
       ctx.strokeStyle = color;
-      route(ctx);
+      route(ctx, points);
       ctx.stroke();
     }
     const scale = Math.min(window.devicePixelRatio || 1, 2);
@@ -106,7 +110,7 @@ export class Renderer {
     for (const [width, alpha] of [[52, 0.25], [49, 0.5], [46, 0.8], [43, 1]]) {
       road.globalAlpha = alpha;
       road.lineWidth = width;
-      route(road);
+      route(road, points);
       road.stroke();
     }
     road.globalAlpha = 1;
@@ -119,18 +123,18 @@ export class Renderer {
     road.globalCompositeOperation = 'source-atop';
     road.lineWidth = 50;
     road.strokeStyle = '#3a2f1a38';
-    route(road);
+    route(road, points);
     road.stroke();
     road.lineWidth = 22;
     road.strokeStyle = '#f3dfae14';
-    route(road);
+    route(road, points);
     road.stroke();
     ctx.drawImage(layer, 0, 0, WIDTH, HEIGHT);
     // Scatter a few edge stones so the trail border feels worn into the meadow.
-    for (let i = 0; i < ROUTE.length; i++) {
+    for (let i = 0; i < points.length; i++) {
       if (rand() < 0.62) continue;
-      const [x, y] = ROUTE[i];
-      const next = ROUTE[Math.min(i + 1, ROUTE.length - 1)];
+      const [x, y] = points[i];
+      const next = points[Math.min(i + 1, points.length - 1)];
       const angle = Math.atan2(next[1] - y, next[0] - x) + Math.PI / 2;
       const offset = (rand() < 0.5 ? -1 : 1) * (19 + rand() * 7);
       const sx = x + Math.cos(angle) * offset + (rand() - 0.5) * 6, sy = y + Math.sin(angle) * offset + (rand() - 0.5) * 6;
@@ -165,10 +169,20 @@ export class Renderer {
 
   render(game, selectedType, selectedSite, hoverSite, elapsed, paused) {
     const ctx = this.ctx;
+    if (this.map !== game.map) {
+      this.map = game.map;
+      if (this.canvas) {
+        const background = this.background.getContext('2d');
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        background.clearRect(0, 0, WIDTH, HEIGHT);
+        background.setTransform(dpr, 0, 0, dpr, 0, 0);
+        this.createTerrain(background);
+      }
+    }
     ctx.clearRect(0, 0, WIDTH, HEIGHT);
     ctx.drawImage(this.background, 0, 0, WIDTH, HEIGHT);
     const selectedTower = game.towers.find(t => t.siteId === selectedSite);
-    const rangeSite = selectedTower || (selectedType && SITES.find(s => s.id === (hoverSite ?? selectedSite)));
+    const rangeSite = selectedTower || (selectedType && game.sites.find(s => s.id === (hoverSite ?? selectedSite)));
     if (rangeSite) {
       const stats = selectedTower ? towerStats(selectedTower) : TOWERS[selectedType];
       const range = stats.zoneRadius || stats.supportRadius || stats.range;
@@ -198,8 +212,9 @@ export class Renderer {
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.globalAlpha = 1;
+      this.drawField(ctx, tower, stats, game, elapsed);
     }
-    for (const site of SITES) {
+    for (const site of game.sites) {
       if (game.towers.some(t => t.siteId === site.id)) continue;
       const active = hoverSite === site.id || selectedSite === site.id;
       ctx.save();
@@ -224,10 +239,10 @@ export class Renderer {
       }
       ctx.restore();
     }
-    for (const [x, y, angle] of [
-      [55, 155, 0], [205, 305, Math.PI / 2], [365, 435, 0], [515, 270, -Math.PI / 2],
-      [688, 150, 0], [805, 350, Math.PI / 2], [640, 500, Math.PI], [495, 585, Math.PI / 2],
-    ]) {
+    for (let i = 1; i <= 8; i++) {
+      const distance = game.map.length * i / 9;
+      const { x, y } = game.pointOnPath(distance), ahead = game.pointOnPath(distance + 1);
+      const angle = Math.atan2(ahead.y - y, ahead.x - x);
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(angle);
@@ -252,45 +267,35 @@ export class Renderer {
           ctx.stroke();
         }
         drawTower(ctx, entity, this.artwork);
+        this.drawCosmetic(ctx, entity, elapsed);
       } else this.drawEnemy(ctx, entity, elapsed);
     }
-    for (const p of game.projectiles) {
-      ctx.save();
-      ctx.shadowColor = p.color;
-      ctx.shadowBlur = 10;
-      if (p.type === 'needle') {
-        ctx.strokeStyle = p.color;
-        ctx.lineWidth = 2;
-        const angle = Math.atan2(p.target.y - p.y, p.target.x - p.x);
-        ctx.beginPath();
-        ctx.moveTo(p.x, p.y);
-        ctx.lineTo(p.x - Math.cos(angle) * 13, p.y - Math.sin(angle) * 13);
-        ctx.stroke();
-      } else {
-        ellipse(ctx, p.x, p.y, p.type === 'cinder' ? 5 : 4, p.type === 'cinder' ? 5 : 4, p.color);
-        ellipse(ctx, p.x - 1, p.y - 1, 2, 2, '#fff0ca');
-      }
-      ctx.restore();
-    }
+    for (const p of game.projectiles) this.drawProjectile(ctx, p);
     for (const effect of game.effects) {
       const progress = 1 - effect.life / effect.maxLife;
       ctx.globalAlpha = 1 - progress;
-      if (effect.kind === 'chain') {
+      if (effect.kind === 'chain' || effect.kind === 'strike') {
         const dx = effect.targetX - effect.x, dy = effect.targetY - effect.y;
         const length = Math.hypot(dx, dy) || 1, nx = -dy / length, ny = dx / length;
         ctx.strokeStyle = effect.color;
-        ctx.lineWidth = 2.5;
+        ctx.lineWidth = this.settings?.visual === 'arcane' ? 4 : 2;
         ctx.shadowColor = effect.color;
-        ctx.shadowBlur = 9;
+        ctx.shadowBlur = this.settings?.reducedEffects || this.settings?.visual === 'tactical' ? 0 : 9;
         ctx.beginPath();
         ctx.moveTo(effect.x, effect.y);
-        for (let i = 1; i < 5; i++) {
-          const offset = (i % 2 ? 1 : -1) * 5 * (1 - progress);
-          ctx.lineTo(effect.x + dx * i / 5 + nx * offset, effect.y + dy * i / 5 + ny * offset);
+        const segments = this.settings?.visual === 'tactical' ? 2 : 7;
+        for (let i = 1; i < segments; i++) {
+          const offset = (i % 2 ? 1 : -1) * 7 * (1 - progress);
+          ctx.lineTo(effect.x + dx * i / segments + nx * offset, effect.y + dy * i / segments + ny * offset);
         }
         ctx.lineTo(effect.targetX, effect.targetY);
         ctx.stroke();
         ctx.shadowBlur = 0;
+        ctx.globalAlpha = 1;
+        continue;
+      }
+      if (effect.towerType || effect.kind === 'warning') {
+        this.drawImpact(ctx, effect, progress);
         ctx.globalAlpha = 1;
         continue;
       }
@@ -307,7 +312,7 @@ export class Renderer {
       }
       ctx.globalAlpha = 1;
     }
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < (this.settings?.reducedEffects ? 0 : 14); i++) {
       const x = (i * 173 + elapsed * 5) % WIDTH;
       const y = (i * 97 + Math.sin(elapsed * 0.3 + i) * 20) % HEIGHT;
       ellipse(ctx, x, y, 1.3, 0.7, '#f2cd7a77');
@@ -324,11 +329,137 @@ export class Renderer {
     }
   }
 
+  drawProjectile(ctx, p) {
+    const style = this.settings?.visual || 'painterly';
+    const reduced = this.settings?.reducedEffects;
+    const angle = Math.atan2(p.target.y - p.y, p.target.x - p.x);
+    const progress = Math.min(1, (p.age || 0) * p.speed / (p.travelDistance || 1));
+    const lift = p.type === 'cinder' ? Math.sin(progress * Math.PI) * 45 : 0;
+    const x = p.x, y = p.y - lift;
+    ctx.save();
+    ctx.shadowColor = p.color;
+    ctx.shadowBlur = style === 'tactical' || reduced ? 0 : style === 'arcane' ? 16 : 8;
+    ctx.strokeStyle = p.color;
+    ctx.fillStyle = p.color;
+    if (p.type === 'needle') {
+      const length = p.specialization === 'deadeye' ? 27 : 17;
+      ctx.lineWidth = p.specialization === 'deadeye' ? 3 : 2;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - Math.cos(angle) * length, y - Math.sin(angle) * length); ctx.stroke();
+    } else if (p.type === 'stormglass') {
+      ctx.lineWidth = style === 'arcane' ? 3 : 1.8;
+      ctx.beginPath(); ctx.moveTo(x - 15 * Math.cos(angle), y - 15 * Math.sin(angle));
+      ctx.lineTo(x - 7 * Math.cos(angle) + 4, y - 7 * Math.sin(angle) - 4); ctx.lineTo(x, y); ctx.stroke();
+    } else {
+      ellipse(ctx, x, y, p.type === 'cinder' ? 6 : 4, p.type === 'cinder' ? 6 : 4, p.color);
+    }
+    ellipse(ctx, x, y, 1.8, 1.8, '#fff5dc');
+    if (!reduced && style !== 'tactical') {
+      const count = style === 'arcane' ? 9 : 5;
+      for (let i = 1; i <= count; i++) {
+        ctx.globalAlpha = (1 - i / (count + 1)) * 0.45;
+        const drift = p.type === 'wisp' ? Math.sin((p.age || 0) * 9 + i) * 7 : 0;
+        const radius = p.type === 'cinder' ? 2 + i * 0.55 : 1.7;
+        ellipse(ctx, x - Math.cos(angle) * i * 4 + drift, y - Math.sin(angle) * i * 4 + i * (p.type === 'cinder' ? 1.5 : 0), radius, radius, p.type === 'cinder' && i > 3 ? '#716a5c' : p.color);
+      }
+      if (style === 'arcane') {
+        ctx.globalAlpha = 0.65;
+        ctx.beginPath(); ctx.arc(x, y, p.type === 'cinder' ? 11 : 8, 0, Math.PI * 2); ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  drawImpact(ctx, effect, progress) {
+    const style = this.settings?.visual || 'painterly', reduced = this.settings?.reducedEffects;
+    const radius = Math.max(1, effect.radius * progress);
+    ctx.save();
+    ctx.strokeStyle = effect.color; ctx.fillStyle = effect.color;
+    ctx.lineWidth = style === 'tactical' ? 1.5 : 2;
+    ctx.beginPath(); ctx.arc(effect.x, effect.y, radius, 0, Math.PI * 2); ctx.stroke();
+    if (effect.kind === 'warning') {
+      ctx.globalAlpha = 0.1;
+      ctx.beginPath(); ctx.arc(effect.x, effect.y, effect.radius, 0, Math.PI * 2); ctx.fill();
+    } else if (!reduced) {
+      const count = style === 'tactical' ? 4 : style === 'arcane' ? 20 : 12;
+      for (let i = 0; i < count; i++) {
+        const angle = i * Math.PI * 2 / count + Math.sin(i * 7) * 0.25;
+        const reach = radius * (0.55 + (i % 4) * 0.12);
+        const x = effect.x + Math.cos(angle) * reach, y = effect.y + Math.sin(angle) * reach;
+        if (style === 'tactical' || effect.towerType === 'needle' || effect.towerType === 'stormglass') {
+          ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(angle) * 5, y + Math.sin(angle) * 5); ctx.stroke();
+        } else {
+          ctx.globalAlpha = (1 - progress) * 0.24;
+          const size = effect.towerType === 'cinder' ? 6 + progress * 8 : 3 + progress * 5;
+          ellipse(ctx, x, y - (effect.towerType === 'cinder' ? progress * 12 : 0), size, size, effect.color);
+        }
+      }
+      if (style === 'arcane') {
+        ctx.globalAlpha = (1 - progress) * 0.55;
+        ctx.beginPath(); ctx.arc(effect.x, effect.y, radius * 0.7, 0, Math.PI * 2); ctx.stroke();
+        for (let i = 0; i < 6; i++) {
+          const angle = i * Math.PI / 3;
+          ctx.beginPath();
+          ctx.moveTo(effect.x + Math.cos(angle) * radius * 0.8, effect.y + Math.sin(angle) * radius * 0.8);
+          ctx.lineTo(effect.x + Math.cos(angle) * radius, effect.y + Math.sin(angle) * radius);
+          ctx.stroke();
+        }
+      }
+      if (effect.towerType === 'cinder' && style === 'painterly') {
+        ctx.globalAlpha = (1 - progress) * 0.16;
+        ellipse(ctx, effect.x, effect.y, radius * 0.8, radius * 0.45, '#392a21');
+      }
+    }
+    ctx.restore();
+  }
+
+  drawField(ctx, tower, stats, game, time) {
+    if (this.settings?.reducedEffects) return;
+    const style = this.settings?.visual || 'painterly';
+    ctx.save();
+    ctx.strokeStyle = TOWERS[tower.type].color; ctx.lineWidth = 1;
+    if (tower.type === 'lichen') {
+      const count = style === 'tactical' ? 5 : style === 'arcane' ? 24 : 14;
+      for (let i = 0; i < count; i++) {
+        const angle = i * 2.4 + time * 0.15, reach = stats.zoneRadius * Math.sqrt((i + 0.5) / count);
+        ctx.globalAlpha = 0.25;
+        ellipse(ctx, tower.x + Math.cos(angle) * reach, tower.y + Math.sin(angle) * reach, style === 'painterly' ? 3 : 1.5, style === 'painterly' ? 2 : 1.5, TOWERS.lichen.color);
+      }
+    } else {
+      ctx.globalAlpha = 0.18;
+      for (const ally of game.towers) {
+        if (!ally.supportBoost || ally.type === 'beacon' || Math.hypot(ally.x - tower.x, ally.y - tower.y) > stats.supportRadius) continue;
+        ctx.beginPath(); ctx.moveTo(tower.x, tower.y - 25); ctx.lineTo(ally.x, ally.y - 15); ctx.stroke();
+        ellipse(ctx, ally.x, ally.y - 15, 5, 5, TOWERS.beacon.color);
+      }
+      if (style !== 'tactical') {
+        ctx.beginPath(); ctx.arc(tower.x, tower.y, stats.supportRadius * ((time * 0.25) % 1), 0, Math.PI * 2); ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  drawCosmetic(ctx, tower, time) {
+    const cosmetic = this.settings?.cosmetic;
+    if (!cosmetic || cosmetic === 'original') return;
+    ctx.save();
+    ctx.strokeStyle = cosmetic === 'gilded' ? '#eac676' : '#b8a5ef';
+    ctx.globalAlpha = 0.65;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.ellipse(tower.x, tower.y + 4, 27, 13, 0, 0, Math.PI * 2); ctx.stroke();
+    const count = cosmetic === 'gilded' ? 3 : 5;
+    for (let i = 0; i < count; i++) {
+      const angle = i * Math.PI * 2 / count + (this.settings?.reducedEffects ? 0 : time * 0.3);
+      const x = tower.x + Math.cos(angle) * 24, y = tower.y - 43 + Math.sin(angle) * 9;
+      ctx.beginPath(); ctx.moveTo(x - 3, y); ctx.lineTo(x + 3, y); ctx.moveTo(x, y - 3); ctx.lineTo(x, y + 3); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   drawEnemy(ctx, enemy, time) {
     const config = ENEMIES[enemy.type];
     const height = config.radius * 3.8;
     const bob = Math.sin(time * 12 + enemy.id) * 1.1;
-    const ahead = pointOnPath(enemy.distance + 1);
+    const ahead = this.map ? pointOnMap(this.map, enemy.distance + 1) : pointOnPath(enemy.distance + 1);
     const facing = Math.atan2(ahead.y - enemy.y, ahead.x - enemy.x) - Math.PI / 2;
     ctx.save();
     const lift = enemy.flying ? 12 : 0;
@@ -340,6 +471,16 @@ export class Renderer {
       ctx.beginPath();
       ctx.ellipse(0, 2, config.radius + 6, config.radius * 0.8, 0, 0, Math.PI * 2);
       ctx.stroke();
+      if (!this.settings?.reducedEffects && this.settings?.visual !== 'tactical') {
+        ctx.globalAlpha = 0.18;
+        ellipse(ctx, 0, 0, config.radius + 5, config.radius + 5, '#c2efff');
+        ctx.globalAlpha = 1;
+      }
+    }
+    if (enemy.type === 'elder' && enemy.bossPhase) {
+      ctx.strokeStyle = enemy.bossPhase === 2 ? '#ef9776' : '#e6c478';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.ellipse(0, 4, config.radius + 10, config.radius * 0.65, 0, 0, Math.PI * 2); ctx.stroke();
     }
     ctx.save();
     ctx.rotate(facing);

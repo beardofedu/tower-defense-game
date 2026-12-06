@@ -1,6 +1,9 @@
-import { Game, SITES, TOWERS, WAVES, upgradeCost, towerStats } from './game.js';
+import { Game, TOWERS, ENEMIES, WAVES, upgradeCost, towerStats } from './game.js';
 import { Renderer } from './render.js';
 import { loadArtwork, towerArtwork } from './artwork.js';
+import { MAPS, CHALLENGES } from './maps.js';
+import { AudioMixer } from './audio.js';
+import { loadProfile, saveProfile, newProfile, campaignBonuses, recordRun, buyUpgrade, unlockedCosmetics, UPGRADES, ACHIEVEMENTS, EFFECT_STYLES, COSMETICS } from './profile.js';
 
 const $ = id => document.getElementById(id);
 $('battle').setAttribute('aria-busy', 'true');
@@ -23,12 +26,35 @@ try {
   $('battle').setAttribute('aria-busy', 'false');
   throw error;
 }
-const game = new Game();
-const renderer = new Renderer($('battle'), artwork);
+let profile, storageEnabled = true;
+function storageError(error) {
+  console.error(error);
+  $('save-warning').hidden = false;
+  $('save-warning').textContent = `Progress could not be saved or loaded: ${error.message} Play can continue in memory. Use Settings to reset the save or retry saving.`;
+  $('save-status').textContent = $('save-warning').textContent;
+}
+try { profile = loadProfile(window.localStorage); }
+catch (error) { profile = newProfile(); storageEnabled = false; storageError(error); }
+function persist() {
+  if (!storageEnabled) return;
+  try {
+    saveProfile(window.localStorage, profile);
+    $('save-warning').hidden = true;
+    $('save-status').textContent = 'Progress and settings are saved in this browser.';
+  } catch (error) { storageError(error); }
+}
+function gameOptions() {
+  return { mapId: profile.settings.mapId, challengeId: profile.settings.challengeId, bonuses: campaignBonuses(profile) };
+}
+const game = new Game(gameOptions());
+const renderer = new Renderer($('battle'), artwork, profile.settings);
+const audio = new AudioMixer(profile.settings);
 $('battle').setAttribute('aria-busy', 'false');
 $('toast').textContent = 'Choose a defense. Claim a build site.';
 let selectedType = 'needle', selectedSite = null, hoverSite = null, paused = false, speed = 1, elapsed = 0, lastTime = 0, toastUntil = 0, lastSignature = '';
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+let pausedBeforeSettings = false, runResearch = 0, earnedThisRun = [];
+if (reducedMotion) renderer.settings = { ...profile.settings, reducedEffects: true };
 const types = Object.keys(TOWERS);
 function toast(message) { $('toast').textContent = message; toastUntil = performance.now() + 4000; }
 function choose(type) {
@@ -44,7 +70,7 @@ for (const [index, [type, config]] of Object.entries(TOWERS).entries()) {
   button.addEventListener('click', () => choose(type));
   $('tower-list').append(button);
 }
-for (const site of SITES) {
+for (const site of game.sites) {
   const button = document.createElement('button'); button.id = `site-${site.id}`;
   button.addEventListener('click', () => useSite(site.id));
   $('site-controls').append(button);
@@ -65,7 +91,7 @@ function useSite(id) {
 function siteAt(event) {
   const rect = $('battle').getBoundingClientRect();
   const x = (event.clientX - rect.left) / rect.width * 1000, y = (event.clientY - rect.top) / rect.height * 680;
-  return SITES.find(s => Math.hypot(s.x - x, s.y - y) < 33)?.id ?? null;
+  return game.sites.find(s => Math.hypot(s.x - x, s.y - y) < 33)?.id ?? null;
 }
 $('battle').addEventListener('pointermove', event => { hoverSite = siteAt(event); });
 $('battle').addEventListener('pointerleave', () => { hoverSite = null; });
@@ -77,7 +103,8 @@ function togglePause() { if (game.phase === 'wave') { paused = !paused; updateUI
 $('pause').addEventListener('click', togglePause);
 $('speed').addEventListener('click', () => { speed = speed === 1 ? 2 : 1; updateUI(); });
 function reset() {
-  game.reset(); selectedType = 'needle'; selectedSite = null; hoverSite = null; paused = false; speed = 1;
+  game.reset(gameOptions()); selectedType = 'needle'; selectedSite = null; hoverSite = null; paused = false; speed = 1;
+  runResearch = 0; earnedThisRun = []; elapsed = 0;
   lastTime = performance.now(); lastSignature = ''; toast('Fresh orders. Build your defense, then send the first wave.'); updateUI();
 }
 $('restart').addEventListener('click', () => {
@@ -86,18 +113,144 @@ $('restart').addEventListener('click', () => {
 });
 $('play-again').addEventListener('click', reset);
 document.addEventListener('keydown', event => {
+  if ($('settings-dialog').open) return;
   if (event.ctrlKey || event.metaKey || event.altKey || /INPUT|TEXTAREA|SELECT/.test(event.target.tagName)) return;
   if (types[Number(event.key) - 1]) { event.preventDefault(); choose(types[Number(event.key) - 1]); }
   else if (event.code === 'Space' && !['BUTTON', 'SUMMARY'].includes(event.target.tagName)) { event.preventDefault(); togglePause(); }
   else if (event.key === 'Escape') { selectedType = null; selectedSite = null; updateUI(); }
 });
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && game.phase === 'wave') { paused = true; updateUI(); }
+  if (document.hidden && game.phase === 'wave') {
+    paused = true;
+    if ($('settings-dialog').open) pausedBeforeSettings = true;
+    updateUI();
+  }
+  audio.setHidden(document.hidden).catch(audioError);
   lastTime = performance.now();
 });
+function audioError(error) {
+  console.error(error);
+  toast(`Audio could not start: ${error.message}. Retry from Settings.`);
+}
+function applySettings() {
+  audio.applySettings(profile.settings);
+  renderer.settings = { ...profile.settings, reducedEffects: reducedMotion || profile.settings.reducedEffects };
+  persist();
+}
+function updateSettings() {
+  const settings = profile.settings;
+  for (const [id, key] of [['music-volume', 'music'], ['effects-volume', 'effects']]) $(id).value = Math.round(settings[key] * 100);
+  $('music-value').textContent = `${Math.round(settings.music * 100)}%`;
+  $('effects-value').textContent = `${Math.round(settings.effects * 100)}%`;
+  for (const [id, key] of [['master-mute', 'mute'], ['music-mute', 'musicMute'], ['effects-mute', 'effectsMute'], ['reduced-effects', 'reducedEffects']]) $(id).checked = settings[key];
+  $('reduced-effects').checked = reducedMotion || settings.reducedEffects;
+  $('reduced-effects').disabled = reducedMotion;
+  $('motion-preference').hidden = !reducedMotion;
+  $('visual-style').value = settings.visual;
+  $('visual-description').textContent = {
+    painterly: 'Soft smoke, drifting spores and elemental trails blend into the illustrated forest.',
+    tactical: 'Restrained particles, crisp trajectories and clean impact marks keep combat readable.',
+    arcane: 'Bright arc cores, elaborate impact rings and orbiting particles emphasize magical spectacle.',
+  }[settings.visual];
+  $('tower-cosmetic').replaceChildren(...unlockedCosmetics(profile).map(id => new Option(COSMETICS[id].name, id)));
+  $('tower-cosmetic').value = settings.cosmetic;
+  $('cosmetic-description').textContent = COSMETICS[settings.cosmetic].description;
+  $('research-balance').textContent = ` / ${profile.research} research`;
+  $('workshop-list').innerHTML = Object.entries(UPGRADES).map(([id, upgrade]) => {
+    const rank = profile.upgrades[id], cost = upgrade.cost + rank * 2;
+    return `<div class="reward-row"><div><strong>${upgrade.name} / ${rank} of ${upgrade.max}</strong><p>${upgrade.description}</p></div><button class="small-button" data-upgrade="${id}" ${rank === upgrade.max || profile.research < cost ? 'disabled' : ''}>${rank === upgrade.max ? 'Max rank' : `Train / ${cost} research`}</button></div>`;
+  }).join('');
+  for (const button of $('workshop-list').querySelectorAll('button')) button.addEventListener('click', () => {
+    if (buyUpgrade(profile, button.dataset.upgrade)) {
+      applySettings(); updateSettings(); toast('Workshop trained. Bonus applies to your next defense.');
+      audio.play({ kind: 'upgrade' });
+    }
+  });
+  $('achievement-list').innerHTML = ACHIEVEMENTS.map(a => `<div class="achievement ${profile.achievements.includes(a.id) ? 'earned' : ''}"><strong>${profile.achievements.includes(a.id) ? 'Earned' : 'Locked'} / ${a.name}</strong><p>${a.description}</p><small>Reward: ${a.reward}</small></div>`).join('');
+}
+function intelligence() {
+  if (['won', 'lost'].includes(game.phase)) {
+    $('wave-intelligence').textContent = 'Defense ended. Research and achievement progress have been banked.';
+    return;
+  }
+  const wave = game.phase === 'wave' ? WAVES[game.wave - 1] : WAVES[game.wave];
+  if (!wave) { $('wave-intelligence').textContent = 'Defense complete. Bank your research in the workshop.'; return; }
+  const counts = {};
+  for (const type of wave.enemies) counts[type] = (counts[type] || 0) + 1;
+  const advice = {
+    bramble: 'Basic ground threat.', skitter: 'Fast: cover the final bends.',
+    glider: 'Flying: use Needle, Cinder or Stormglass.',
+    rustback: 'Armored: focus upgraded damage.',
+    bulwark: 'Regenerating shield: maintain pressure.',
+    mender: 'Heals allies: eliminate before packs gather.',
+    husk: 'Splits into two fast creatures on defeat.',
+    elder: 'Boss: summons 3 skitters at 65% HP after a 2s warning; moves 40% faster at 30% HP.',
+  };
+  $('wave-intelligence').innerHTML = Object.entries(counts).map(([type, count]) => `<p><strong>${count} ${ENEMIES[type].name}</strong><small>${advice[type]}</small></p>`).join('');
+}
+function campaignDescription() {
+  $('campaign-description').textContent = `${MAPS[$('map-select').value].description} ${CHALLENGES[$('challenge-select').value].description} Selections apply when you begin a new defense.`;
+}
+function initSettings() {
+  $('visual-style').replaceChildren(...Object.entries(EFFECT_STYLES).map(([id, name]) => new Option(name, id)));
+  $('map-select').replaceChildren(...Object.entries(MAPS).map(([id, map]) => new Option(map.name, id)));
+  $('challenge-select').replaceChildren(...Object.entries(CHALLENGES).map(([id, challenge]) => new Option(challenge.name, id)));
+  $('map-select').value = profile.settings.mapId; $('challenge-select').value = profile.settings.challengeId;
+  campaignDescription();
+  for (const id of ['map-select', 'challenge-select']) $(id).addEventListener('change', campaignDescription);
+  $('deploy').addEventListener('click', () => {
+    if (game.wave > 0 && !['won', 'lost'].includes(game.phase) && !window.confirm('Begin a new defense? Unfinished research and current defense will be lost.')) return;
+    profile.settings.mapId = $('map-select').value;
+    profile.settings.challengeId = $('challenge-select').value;
+    persist(); reset();
+  });
+  $('settings-open').addEventListener('click', () => {
+    pausedBeforeSettings = paused;
+    paused = true; updateSettings(); updateUI();
+    $('settings-dialog').showModal();
+  });
+  $('settings-close').addEventListener('click', () => $('settings-dialog').close());
+  $('settings-dialog').addEventListener('close', () => {
+    paused = pausedBeforeSettings || document.hidden;
+    lastTime = performance.now(); updateUI();
+  });
+  for (const [id, key] of [['music-volume', 'music'], ['effects-volume', 'effects']]) $(id).addEventListener('input', () => {
+    profile.settings[key] = Number($(id).value) / 100; applySettings();
+    $(key === 'music' ? 'music-value' : 'effects-value').textContent = `${$(id).value}%`;
+  });
+  for (const [id, key] of [['master-mute', 'mute'], ['music-mute', 'musicMute'], ['effects-mute', 'effectsMute'], ['reduced-effects', 'reducedEffects']]) $(id).addEventListener('change', () => {
+    profile.settings[key] = $(id).checked; applySettings();
+  });
+  for (const [id, key] of [['visual-style', 'visual'], ['tower-cosmetic', 'cosmetic']]) $(id).addEventListener('change', () => {
+    profile.settings[key] = $(id).value; applySettings(); updateSettings();
+  });
+  const activate = () => audio.activate().catch(audioError);
+  document.addEventListener('pointerdown', activate, { once: true });
+  document.addEventListener('keydown', activate, { once: true });
+  $('audio-enable').addEventListener('click', activate);
+  $('retry-save').addEventListener('click', () => {
+    if (!storageEnabled && !window.confirm('Replace the unreadable save with your current in-memory progress and settings?')) return;
+    storageEnabled = true; persist();
+  });
+  $('reset-progress').addEventListener('click', () => {
+    if (!window.confirm('Erase all workshop ranks, achievements and settings, and restart the defense?')) return;
+    profile = newProfile(); storageEnabled = true; applySettings();
+    $('map-select').value = 'briar'; $('challenge-select').value = 'standard';
+    campaignDescription(); updateSettings(); reset();
+    pausedBeforeSettings = false; paused = true;
+  });
+  updateSettings();
+}
 function updateUI() {
   const ended = ['won', 'lost'].includes(game.phase);
   $('gold').textContent = game.gold; $('lives').textContent = game.lives; $('wave').textContent = game.wave;
+  $('max-lives').textContent = game.maxLives;
+  $('map-name').textContent = game.map.name.toUpperCase();
+  document.querySelector('.mission-tag>span').textContent = String(Object.keys(MAPS).indexOf(game.map.id) + 1).padStart(2, '0');
+  document.querySelector('.mission-tag>div').innerHTML = `${game.map.name.toUpperCase()}<small>${game.challenge.name.toUpperCase()} / SIX WAVES</small>`;
+  $('boss-status').hidden = !game.bossStatus;
+  $('boss-status').textContent = game.bossStatus;
+  intelligence();
   for (const button of document.querySelectorAll('.tower-card')) {
     button.classList.toggle('active', button.dataset.type === selectedType);
     button.setAttribute('aria-pressed', String(button.dataset.type === selectedType)); button.disabled = ended;
@@ -142,7 +295,7 @@ function updateUI() {
   $('pause').disabled = game.phase !== 'wave'; $('pause').textContent = paused ? '▶' : 'Ⅱ'; $('pause').setAttribute('aria-label', paused ? 'Resume game' : 'Pause game');
   $('pause').title = paused ? 'Resume (Space)' : 'Pause (Space)'; $('speed').textContent = `${speed}×`;
   $('field-status').textContent = ended ? (game.phase === 'won' ? 'THE HEARTH ENDURES' : 'OUTPOST LOST') : paused ? 'DEFENSE PAUSED' : game.phase === 'wave' ? 'HOSTILES INBOUND' : 'SCOUTING PHASE';
-  for (const site of SITES) {
+  for (const site of game.sites) {
     const t = game.towers.find(t => t.siteId === site.id), button = $(`site-${site.id}`);
     button.textContent = `${String(site.id + 1).padStart(2, '0')} · ${t ? `${TOWERS[t.type].name} L${t.level}` : 'Empty'}`;
     button.disabled = ended;
@@ -153,25 +306,37 @@ function updateUI() {
     $('end-kicker').textContent = won ? 'SIX WAVES. ONE UNBROKEN LIGHT.' : 'THE FRONTIER FALLS SILENT';
     $('end-symbol').textContent = won ? '✦' : '◇';
     $('end-title').textContent = won ? 'The hollow holds.' : 'The light went out.';
-    $('end-description').textContent = won ? `${game.lives} integrity remains. ${game.kills} creatures turned back. Tonight, the hearth still burns.` : `You held through ${game.wave} of 6 waves. Rebuild, cover the bends, and let the forest try again.`;
-    if (document.activeElement !== $('play-again')) $('play-again').focus({ preventScroll: true });
+    $('end-description').textContent = (won ? `${game.lives} integrity remains. ${game.kills} creatures turned back.` : `You held through ${game.wave} of 6 waves.`) + ` Banked ${runResearch} research.${earnedThisRun.length ? ` Achievements: ${earnedThisRun.map(a => a.name).join(', ')}.` : ''}`;
+    if (!$('settings-dialog').open && document.activeElement !== $('play-again')) $('play-again').focus({ preventScroll: true });
   }
 }
 function frame(now) {
   const dt = lastTime ? Math.max(0, Math.min((now - lastTime) / 1000, .1)) : 0; lastTime = now;
   if (!reducedMotion && !paused) elapsed += dt;
-  const previousPhase = game.phase;
   if (!paused) {
     const steps = Math.max(1, Math.ceil(dt * speed / .025));
     for (let i = 0; i < steps; i++) game.update(dt * speed / steps);
   }
-  if (previousPhase === 'wave' && game.phase === 'build') toast(`Wave ${game.wave} held. +${45 + game.wave * 10} salvage. Reinforce before the next wave.`);
-  const signature = `${game.gold}/${game.lives}/${game.wave}/${game.phase}/${game.enemies.length}/${game.queue.length}`;
+  const events = game.drainEvents();
+  for (const event of events) {
+    audio.play(event);
+    if (event.kind === 'wave-clear') toast(`Wave ${game.wave} held. +${event.reward} salvage. Reinforce before the next wave.`);
+  }
+  if (['won', 'lost'].includes(game.phase) && !game.progressRecorded) {
+    const previousResearch = profile.research;
+    earnedThisRun = recordRun(profile, game);
+    runResearch = profile.research - previousResearch;
+    persist(); updateSettings();
+    if (earnedThisRun.length) audio.play({ kind: 'achievement' });
+  }
+  audio.setState(game.enemies.some(e => e.type === 'elder' && e.hp > 0) ? 'boss' : game.phase, paused);
+  const signature = `${game.gold}/${game.lives}/${game.wave}/${game.phase}/${game.enemies.length}/${game.queue.length}/${game.bossStatus}`;
   if (signature !== lastSignature) { updateUI(); lastSignature = signature; }
   if (now > toastUntil && game.phase === 'wave') $('toast').textContent = paused ? 'Paused. Your next move can wait.' : 'Hold the route. Build and upgrade at any time.';
   renderer.render(game, selectedType, selectedSite, hoverSite, elapsed, paused);
   requestAnimationFrame(frame);
 }
+initSettings();
 updateUI();
 renderer.render(game, selectedType, selectedSite, hoverSite, elapsed, paused);
 requestAnimationFrame(frame);

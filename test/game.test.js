@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Game, SITES, PATH, ROUTE, PATH_LENGTH, pointOnPath, upgradeCost, towerStats, TOWERS, ENEMIES, WAVES } from '../src/game.js';
+import { MAPS, pointOnMap } from '../src/maps.js';
 
 function finishWave(game) {
   for (let i = 0; i < 30000 && game.phase === 'wave'; i++) game.update(1 / 30);
@@ -215,4 +216,121 @@ test('a diversified affordable defense can complete all six waves', () => {
   assert.ok(game.kills > 70);
   assert.equal(game.startWave(), false);
   assert.equal(game.upgrade(SITES[1].id), false);
+});
+
+test('every map shares its sampled route between placement, movement and hearth arrival', () => {
+  for (const map of Object.values(MAPS)) {
+    const game = new Game({ mapId: map.id });
+    assert.equal(game.build('needle', 0), true);
+    assert.deepEqual({ x: game.towers[0].x, y: game.towers[0].y }, { x: map.sites[0].x, y: map.sites[0].y });
+    let distance = 0;
+    for (let i = 1; i < map.route.length; i++) {
+      distance += map.segments[i - 1];
+      const point = pointOnMap(map, distance);
+      assert.ok(Math.hypot(point.x - map.route[i][0], point.y - map.route[i][1]) < 0.001);
+    }
+    game.phase = 'wave'; game.wave = 1;
+    const enemy = game.spawnEnemy('bramble', map.length - 0.1);
+    game.update(0.05);
+    assert.equal(enemy.escaped, true);
+    assert.equal(game.lives, 19);
+    assert.equal(game.stats.leaks, 1);
+    game.reset();
+    assert.equal(game.map, map, 'restart preserves battlefield');
+    assert.equal(game.stats.leaks, 0);
+  }
+  assert.throws(() => new Game({ mapId: 'toString' }), /Unknown battlefield/);
+});
+
+test('challenges modify all salvage income and movement without changing normal difficulty', () => {
+  const scarce = new Game({ challengeId: 'scarce' });
+  assert.equal(scarce.gold, 180);
+  scarce.wave = 1;
+  const enemy = scarce.spawnEnemy('bramble', 100);
+  scarce.hit(enemy, 1000, '#fff');
+  assert.equal(scarce.gold, 188, 'kill reward rounded down after 25% reduction');
+  scarce.phase = 'wave'; scarce.update(0.05);
+  assert.equal(scarce.gold, 229, 'wave bonus also reduced');
+  const normal = new Game(), rush = new Game({ challengeId: 'rush' });
+  for (const game of [normal, rush]) {
+    game.wave = 1; game.phase = 'wave'; game.spawnEnemy('bramble', 100);
+    game.update(0.05);
+  }
+  assert.ok(Math.abs((rush.enemies[0].distance - 100) / (normal.enemies[0].distance - 100) - 1.25) < 0.001);
+});
+
+test('boss telegraphs reinforcements, summons once, and accelerates at low health', () => {
+  const game = new Game();
+  game.phase = 'wave'; game.wave = 6;
+  const elder = game.spawnEnemy('elder', 400);
+  elder.hp = elder.maxHp * 0.65;
+  game.update(0.05);
+  assert.equal(elder.bossPhase, 1);
+  assert.equal(game.enemies.length, 1);
+  assert.match(game.bossStatus, /ROOTCALL/);
+  for (let i = 0; i < 38; i++) game.update(0.05);
+  assert.equal(game.enemies.length, 1, 'reinforcements wait for the warning');
+  game.update(0.05);
+  assert.equal(game.enemies.filter(e => e.type === 'skitter').length, 3);
+  elder.hp = elder.maxHp * 0.3;
+  const distance = elder.distance;
+  game.update(0.05);
+  assert.equal(elder.bossPhase, 2);
+  assert.ok(Math.abs(elder.distance - distance - ENEMIES.elder.speed * 1.4 * 0.05) < 0.001);
+  for (let i = 0; i < 60; i++) game.update(0.05);
+  assert.equal(game.enemies.filter(e => e.type === 'skitter').length, 3, 'summons cannot repeat');
+  game.hit(elder, 10000, '#fff'); game.hit(elder, 10000, '#fff');
+  assert.equal(game.stats.bossKills, 1);
+  assert.match(game.bossStatus, /fallen/);
+});
+
+test('defeating a boss during its warning cancels its pending summons', () => {
+  const game = new Game();
+  game.phase = 'wave'; game.wave = 6;
+  const elder = game.spawnEnemy('elder', 400);
+  elder.hp = elder.maxHp * 0.6;
+  game.update(0.05);
+  game.hit(elder, 10000, '#fff');
+  game.update(0.05);
+  assert.equal(game.phase, 'won');
+  assert.equal(game.enemies.length, 0);
+});
+
+test('permanent bonuses apply to every damaging tower, and combat events are consumed once', () => {
+  const game = new Game({ bonuses: { gold: 45, lives: 3, damage: 0.09 } });
+  assert.equal(game.gold, 285); assert.equal(game.lives, 23);
+  game.gold = 10000;
+  for (const [index, type] of Object.keys(TOWERS).entries()) {
+    game.build(type, index);
+    const tower = game.towers.at(-1);
+    assert.equal(towerStats(tower).damage, TOWERS[type].damage * 1.09);
+  }
+  assert.equal(game.drainEvents().filter(e => e.kind === 'build').length, 6);
+  assert.deepEqual(game.drainEvents(), []);
+  for (let i = 0; i < 300; i++) game.emit('attack', { type: 'needle' });
+  assert.equal(game.events.length, 256);
+});
+
+test('each battlefield and challenge has a winning affordable defense without permanent bonuses', () => {
+  const placements = {
+    briar: [7, 2, 4, 5, 6, 0, 3, 10, 1, 8, 9, 11],
+    switchback: [3, 10, 2, 8, 7, 1, 0, 6, 11, 5, 4, 9],
+    moon: [5, 6, 2, 4, 0, 9, 7, 3, 1, 8, 11, 10],
+  };
+  for (const mapId of Object.keys(MAPS)) {
+    for (const challengeId of ['standard', 'scarce', 'rush']) {
+      const game = new Game({ mapId, challengeId });
+      let next = 0;
+      while (game.phase === 'build') {
+        while (next < placements[mapId].length && game.build(next % 3 === 2 ? 'cinder' : 'needle', placements[mapId][next])) next++;
+        for (const tower of game.towers) {
+          game.upgrade(tower.siteId, tower.level === 2 ? tower.type === 'needle' ? 'deadeye' : 'siege' : undefined);
+        }
+        game.startWave(); finishWave(game);
+      }
+      assert.equal(game.phase, 'won', `${mapId}/${challengeId} can be won`);
+      assert.equal(game.stats.wavesCleared, 6);
+      assert.equal(game.stats.bossKills, 1);
+    }
+  }
 });

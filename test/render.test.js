@@ -156,6 +156,7 @@ test('tower sprites stay fixed while automatically targeting moving enemies', ()
   }, {
     get(target, key) { return key in target ? target[key] : () => {}; },
   });
+
   const artwork = Object.fromEntries(Object.keys(ART_FILES).map(name => [
     name, { name, naturalWidth: 100, naturalHeight: 100 },
   ]));
@@ -191,4 +192,24 @@ test('tower sprites stay fixed while automatically targeting moving enemies', ()
     for (let i = 0; i < 40 && enemy.hp === enemy.maxHp; i++) game.update(0.05);
     assert.ok(enemy.hp < enemy.maxHp, `${type} projectile still damages the enemy`);
   }
+});
+
+test('effect styles render distinct attack shapes and reduced effects suppress decorative work', () => {
+  const counts = {};
+  const p = { x: 250, y: 250, target: { x: 300, y: 300 }, type: 'cinder', age: 0.2, speed: 280, travelDistance: 150, color: '#f0b76b' };
+  const effect = { x: 300, y: 300, radius: 65, towerType: 'cinder', kind: 'ring', color: '#f0b76b' };
+  for (const visual of ['painterly', 'tactical', 'arcane']) {
+    let ellipses = 0, arcs = 0;
+    const ctx = new Proxy({ ellipse() { ellipses++; }, arc() { arcs++; } }, { get: (target, key) => key in target ? target[key] : () => {} });
+    const renderer = Object.assign(Object.create(Renderer.prototype), { settings: { visual } });
+    renderer.drawProjectile(ctx, p); renderer.drawImpact(ctx, effect, 0.4);
+    counts[visual] = { ellipses, arcs };
+    ellipses = 0; arcs = 0;
+    renderer.settings.reducedEffects = true;
+    renderer.drawProjectile(ctx, p); renderer.drawImpact(ctx, effect, 0.4);
+    assert.equal(ellipses, 2, 'only projectile core remains');
+    assert.equal(arcs, 1, 'only readable impact outline remains');
+  }
+  assert.notDeepEqual(counts.painterly, counts.tactical);
+  assert.notDeepEqual(counts.arcane, counts.painterly);
 });
